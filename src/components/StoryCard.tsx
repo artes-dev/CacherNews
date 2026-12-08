@@ -1,0 +1,404 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import React, { useRef } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { StoryWithStatus } from '@/db/types';
+import { useTheme } from '@/hooks/useTheme';
+import { useTypography } from '@/hooks/useTypography';
+import { useSettingsStore } from '@/store/settingsStore';
+import { formatRelativeTime } from '@/utils/timeFormat';
+
+export interface StoryCardProps {
+  story: StoryWithStatus;
+  rank?: number | null;
+  isSelected?: boolean;
+  onPress?: (story: StoryWithStatus) => void;
+  onOpenComments?: (story: StoryWithStatus) => void;
+  onOpenUser?: (username: string) => void;
+  onToggleBookmark?: (story: StoryWithStatus) => void;
+  onToggleRead?: (story: StoryWithStatus) => void;
+  onDownloadArticle?: (story: StoryWithStatus) => void;
+  onLongPress?: (story: StoryWithStatus) => void;
+}
+
+export function StoryCard({
+  story,
+  rank,
+  isSelected = false,
+  onPress,
+  onOpenComments,
+  onOpenUser,
+  onToggleBookmark,
+  onToggleRead,
+  onDownloadArticle,
+  onLongPress,
+}: StoryCardProps) {
+  const theme = useTheme();
+  const type = useTypography();
+  const listDensity = useSettingsStore((s) => s.settings.listDensity);
+  const showMetadataPills = useSettingsStore((s) => s.settings.showMetadataPills);
+  const showDomainBadges = useSettingsStore((s) => s.settings.showDomainBadges);
+  const showCacheIcons = useSettingsStore((s) => s.settings.showCacheIcons);
+
+  const swipeRef = useRef<SwipeableMethods>(null);
+
+  const isRead = story.is_read === 1;
+  const isBookmarked = story.is_bookmarked === 1;
+  const displayRank = rank ?? story.rank;
+
+  const verticalPad =
+    listDensity === 'compact' ? 8 : listDensity === 'spacious' ? 16 : 12;
+
+  const handlePressCacheBadge = () => {
+    if (story.article_status === 'failed') {
+      Alert.alert(
+        'Article Cache Failed',
+        story.article_error ?? 'Could not download article for offline reading.',
+        onDownloadArticle
+          ? [
+              { text: 'Dismiss', style: 'cancel' },
+              { text: 'Retry Download', onPress: () => onDownloadArticle(story) },
+            ]
+          : [{ text: 'OK' }]
+      );
+    }
+  };
+
+  const renderCacheIndicator = () => {
+    if (!showCacheIcons) return null;
+
+    if (story.article_status === 'cached') {
+      return (
+        <View
+          style={[styles.cacheBadge, { backgroundColor: `${theme.statusOnline}1A` }]}
+          accessibilityLabel="Comments and article cached offline"
+        >
+          <Ionicons name="checkmark-circle" size={14} color={theme.statusOnline} />
+        </View>
+      );
+    }
+
+    if (story.article_status === 'failed') {
+      return (
+        <Pressable
+          onPress={handlePressCacheBadge}
+          hitSlop={8}
+          style={[styles.cacheBadge, { backgroundColor: theme.dangerSoft }]}
+          accessibilityLabel="Article download failed"
+        >
+          <Ionicons name="warning" size={14} color={theme.danger} />
+        </Pressable>
+      );
+    }
+
+    if (story.comments_cached === 1) {
+      return (
+        <View
+          style={[styles.cacheBadge, { backgroundColor: theme.surfaceSecondary }]}
+          accessibilityLabel="Comments cached offline"
+        >
+          <Ionicons name="chatbubble-ellipses" size={13} color={theme.statusWarning} />
+        </View>
+      );
+    }
+
+    return null;
+  };
+
+  const renderLeftActions = () => (
+    <Pressable
+      onPress={() => {
+        swipeRef.current?.close();
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        onToggleBookmark?.(story);
+      }}
+      style={[styles.swipeActionLeft, { backgroundColor: theme.swipeBookmark }]}
+      accessibilityRole="button"
+      accessibilityLabel={isBookmarked ? 'Remove bookmark' : 'Bookmark story'}
+    >
+      <Ionicons
+        name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+        size={20}
+        color="#FFFFFF"
+      />
+      <Text style={styles.swipeActionLabel}>
+        {isBookmarked ? 'Unbookmark' : 'Bookmark'}
+      </Text>
+    </Pressable>
+  );
+
+  const renderRightActions = () => (
+    <View style={styles.swipeTrayRight}>
+      <Pressable
+        onPress={() => {
+          swipeRef.current?.close();
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          onToggleRead?.(story);
+        }}
+        style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeRead }]}
+        accessibilityRole="button"
+        accessibilityLabel={isRead ? 'Mark unread' : 'Mark read'}
+      >
+        <Ionicons
+          name={isRead ? 'mail-unread-outline' : 'checkmark-done-outline'}
+          size={19}
+          color="#FFFFFF"
+        />
+        <Text style={styles.swipeActionLabel}>{isRead ? 'Unread' : 'Read'}</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={() => {
+          swipeRef.current?.close();
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          onDownloadArticle?.(story);
+        }}
+        style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeDownload }]}
+        accessibilityRole="button"
+        accessibilityLabel="Download article"
+      >
+        <Ionicons name="cloud-download-outline" size={19} color="#FFFFFF" />
+        <Text style={styles.swipeActionLabel}>Cache</Text>
+      </Pressable>
+    </View>
+  );
+
+  return (
+    <ReanimatedSwipeable
+      ref={swipeRef}
+      renderLeftActions={onToggleBookmark ? renderLeftActions : undefined}
+      renderRightActions={
+        onToggleRead || onDownloadArticle ? renderRightActions : undefined
+      }
+      overshootLeft={false}
+      overshootRight={false}
+      friction={2}
+    >
+      <Pressable
+        onPress={() => onPress?.(story)}
+        onLongPress={() => onLongPress?.(story)}
+        style={[
+          styles.card,
+          {
+            backgroundColor: isSelected ? theme.accentSoft : theme.surface,
+            borderBottomColor: theme.border,
+            paddingVertical: verticalPad,
+            borderLeftColor: isSelected ? theme.accent : 'transparent',
+            borderLeftWidth: isSelected ? 3 : 0,
+          },
+        ]}
+        accessibilityRole="button"
+      >
+        <View style={styles.mainRow}>
+          {displayRank != null && (
+            <Text
+              style={[
+                styles.rank,
+                {
+                  color: theme.textMuted,
+                  fontSize: type.sizes.meta,
+                },
+              ]}
+            >
+              {displayRank}.
+            </Text>
+          )}
+
+          <View style={styles.contentCol}>
+            <View style={styles.titleRow}>
+              <Text
+                style={{
+                  color: isRead ? theme.textMuted : theme.textPrimary,
+                  fontSize: type.sizes.body,
+                  lineHeight: type.lineHeights.subhead,
+                  fontWeight: isRead ? '400' : '600',
+                  flex: 1,
+                }}
+              >
+                {story.title}
+              </Text>
+              {isBookmarked && (
+                <Ionicons
+                  name="bookmark"
+                  size={14}
+                  color={theme.accent}
+                  style={{ marginLeft: 6, marginTop: 3 }}
+                />
+              )}
+            </View>
+
+            <View style={styles.pillsRow}>
+              {showDomainBadges && story.domain && (
+                <View
+                  style={[
+                    styles.domainPill,
+                    { backgroundColor: theme.surfaceSecondary, borderColor: theme.border },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: theme.textSecondary,
+                      fontSize: type.sizes.xs,
+                      fontWeight: '500',
+                    }}
+                    numberOfLines={1}
+                  >
+                    {story.domain}
+                  </Text>
+                </View>
+              )}
+
+              {renderCacheIndicator()}
+
+              {story.article_status === 'cached' && story.article_read_time != null && (
+                <Text style={{ color: theme.textMuted, fontSize: type.sizes.xs }}>
+                  {story.article_read_time}m read
+                </Text>
+              )}
+            </View>
+
+            {showMetadataPills && (
+              <View style={styles.metaRow}>
+                <Text style={{ color: theme.textSecondary, fontSize: type.sizes.caption }}>
+                  {story.is_upvoted === 1 ? '▲ ' : ''}
+                  {story.score} pts
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: type.sizes.caption }}> • </Text>
+                <Pressable
+                  onPress={() => onOpenUser?.(story.author)}
+                  hitSlop={6}
+                  disabled={!onOpenUser}
+                >
+                  <Text
+                    style={{
+                      color: onOpenUser ? theme.accent : theme.textSecondary,
+                      fontSize: type.sizes.caption,
+                      fontWeight: '500',
+                    }}
+                  >
+                    {story.author}
+                  </Text>
+                </Pressable>
+                <Text style={{ color: theme.textMuted, fontSize: type.sizes.caption }}>
+                  {' '}
+                  • {formatRelativeTime(story.time)}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <Pressable
+            onPress={() => (onOpenComments ?? onPress)?.(story)}
+            hitSlop={8}
+            style={[
+              styles.commentBtn,
+              {
+                backgroundColor: theme.surfaceSecondary,
+                borderColor: theme.border,
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`${story.descendants} comments`}
+          >
+            <Ionicons name="chatbox-outline" size={14} color={theme.textSecondary} />
+            <Text
+              style={{
+                color: theme.textPrimary,
+                fontSize: type.sizes.caption,
+                fontWeight: '600',
+                marginTop: 2,
+              }}
+            >
+              {story.descendants}
+            </Text>
+          </Pressable>
+        </View>
+      </Pressable>
+    </ReanimatedSwipeable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    paddingHorizontal: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  mainRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  rank: {
+    minWidth: 28,
+    paddingTop: 2,
+    fontWeight: '600',
+  },
+  contentCol: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  pillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 5,
+  },
+  domainPill: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    maxWidth: 180,
+  },
+  cacheBadge: {
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    marginTop: 5,
+  },
+  commentBtn: {
+    minWidth: 44,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  swipeActionLeft: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 92,
+    paddingHorizontal: 8,
+  },
+  swipeTrayRight: {
+    flexDirection: 'row',
+  },
+  swipeActionRightBtn: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 72,
+    paddingHorizontal: 6,
+  },
+  swipeActionLabel: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+});
