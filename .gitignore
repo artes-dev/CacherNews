@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts.bak
+
+# Native builds (generated via `expo prebuild`)
+/android
+/ios
+
+# Build outputs & signing credentials
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Tests & TypeScript
+coverage/
+.vitest/
+*.tsbuildinfo
+
+# Logs & OS files
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+
+# Local prompt scratch
+PROMPT.md

@@ -1,0 +1,38 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+const appVersion = process.env.APP_VERSION?.trim() || '1.0.0';
+const parsedVersionCode = Number.parseInt(process.env.ANDROID_VERSION_CODE ?? '1', 10);
+const androidVersionCode =
+  Number.isFinite(parsedVersionCode) && parsedVersionCode > 0 ? parsedVersionCode : 1;
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: 'CacherNews',
+  slug: 'cachernews',
+  scheme: 'cachernews',
+  version: appVersion,
+  orientation: 'default',
+  userInterfaceStyle: 'light',
+  android: {
+    package: 'com.cachernews.app',
+    versionCode: androidVersionCode,
+    softwareKeyboardLayoutMode: 'resize',
+    permissions: [
+      'android.permission.INTERNET',
+      'android.permission.ACCESS_NETWORK_STATE',
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+      'android.permission.WAKE_LOCK',
+    ],
+  },
+  experiments: {
+    typedRoutes: true,
+  },
+  plugins: [
+    'expo-router',
+    ['expo-sqlite', { enableFTS: true }],
+    ['expo-secure-store', { configureAndroidBackup: false }],
+    'expo-background-fetch',
+    './plugins/withFoldableAndroid',
+    './plugins/withAndroidReleaseSigning',
+  ],
+});
