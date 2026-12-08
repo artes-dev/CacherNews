@@ -1,0 +1,320 @@
+name: Deploy AAB to Google Play (Production)
+
+on:
+  workflow_run:
+    workflows:
+      - 'Release Android (APK & AAB)'
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing GitHub Release tag with a signed .aab (e.g. v1.0.0). Leave empty to build a fresh signed AAB.'
+        required: false
+        type: string
+      version_name:
+        description: 'App versionName when building fresh (ignored if release_tag is provided).'
+        required: false
+        type: string
+      version_code:
+        description: 'Android versionCode when building fresh (ignored if release_tag is provided).'
+        required: false
+        type: string
+      release_status:
+        description: 'Google Play release status (use "draft" only while the Play Console app is still in draft state)'
+        required: true
+        default: completed
+        type: choice
+        options:
+          - completed
+          - draft
+          - inProgress
+      in_app_update_priority:
+        description: 'Google Play in-app update priority (0-5)'
+        required: false
+        default: '0'
+        type: choice
+        options:
+          - '0'
+          - '1'
+          - '2'
+          - '3'
+          - '4'
+          - '5'
+      user_fraction:
+        description: 'Staged rollout fraction (0.0-1.0, used only when release_status is inProgress)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-play-store-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Deploy AAB to Play Store (Production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        startsWith(github.event.workflow_run.head_branch, 'v') &&
+        !contains(github.event.workflow_run.head_branch, '-')
+      )
+
+    steps:
+      - name: Verify Google Play service account secret
+        env:
+          GOOGLE_PLAY_SA: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$GOOGLE_PLAY_SA" ]; then
+            echo "::error::Missing required secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON."
+            exit 1
+          fi
+
+      - name: Download signed AAB from triggering release workflow
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release-aab
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: deploy-aab
+
+      - name: Download signed AAB from GitHub Release tag
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p deploy-aab
+          gh release download "$RELEASE_TAG" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern '*.aab' \
+            --dir deploy-aab
+
+      # Fresh build path when manually dispatched without a release_tag
+      - name: Checkout repository (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies and verify (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Prepare upload keystore & resolve version (fresh AAB build)
+        id: fresh_prep
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_CODE_OFFSET: ${{ vars.ANDROID_VERSION_CODE_OFFSET }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+
+          missing=()
+          [ -z "$KEYSTORE_B64" ] && missing+=(ANDROID_KEYSTORE_BASE64)
+          [ -z "$KEYSTORE_PASSWORD" ] && missing+=(ANDROID_KEYSTORE_PASSWORD)
+          [ -z "$KEY_ALIAS" ] && missing+=(ANDROID_KEY_ALIAS)
+          [ -z "$KEY_PASSWORD" ] && missing+=(ANDROID_KEY_PASSWORD)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Building a Play Store AAB requires upload signing secrets: ${missing[*]}"
+            exit 1
+          fi
+
+          if [ -n "$INPUT_VERSION_NAME" ]; then
+            VERSION_NAME="${INPUT_VERSION_NAME#v}"
+          else
+            VERSION_NAME="$(node -p "require('./package.json').version")"
+          fi
+
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            OFFSET="${VERSION_CODE_OFFSET:-0}"
+            if ! [[ "$OFFSET" =~ ^[0-9]+$ ]]; then
+              echo "::error::ANDROID_VERSION_CODE_OFFSET must be a non-negative integer, got '$OFFSET'."
+              exit 1
+            fi
+            VERSION_CODE="$((OFFSET + RUN_NUMBER))"
+          fi
+
+          if ! [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::version_code must be a positive integer, got '$VERSION_CODE'."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="${RUNNER_TEMP}/upload-keystore.jks"
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Prebuild Android project (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        env:
+          APP_VERSION: ${{ steps.fresh_prep.outputs.version_name }}
+          ANDROID_VERSION_CODE: ${{ steps.fresh_prep.outputs.version_code }}
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build signed release AAB (fresh AAB build)
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        working-directory: android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m
+          VERSION_NAME: ${{ steps.fresh_prep.outputs.version_name }}
+          VERSION_CODE: ${{ steps.fresh_prep.outputs.version_code }}
+          CACHERNEWS_UPLOAD_STORE_FILE: ${{ steps.fresh_prep.outputs.keystore_path }}
+          CACHERNEWS_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CACHERNEWS_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CACHERNEWS_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon --stacktrace
+          mkdir -p ../deploy-aab
+          cp app/build/outputs/bundle/release/app-release.aab "../deploy-aab/CacherNews-${VERSION_NAME}-${VERSION_CODE}.aab"
+          if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
+            cp app/build/outputs/mapping/release/mapping.txt ../deploy-aab/mapping.txt
+          fi
+
+      - name: Validate AAB signature and prepare Play Store release metadata
+        id: prepare_upload
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WORKFLOW_RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_RELEASE_STATUS: ${{ inputs.release_status }}
+          INPUT_USER_FRACTION: ${{ inputs.user_fraction }}
+          FRESH_VERSION_NAME: ${{ steps.fresh_prep.outputs.version_name }}
+          FRESH_VERSION_CODE: ${{ steps.fresh_prep.outputs.version_code }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_RELEASE_STATUS" = "inProgress" ]; then
+            python3 - <<'PY'
+          import os, sys
+          raw = os.environ.get("INPUT_USER_FRACTION", "").strip()
+          try:
+              val = float(raw)
+          except ValueError:
+              print("::error::user_fraction must be a decimal between 0.0 and 1.0 when release_status is inProgress.")
+              sys.exit(1)
+          if not (0.0 < val < 1.0):
+              print("::error::user_fraction must be strictly between 0.0 and 1.0 (e.g. 0.1 or 0.25).")
+              sys.exit(1)
+          PY
+          fi
+
+          shopt -s nullglob
+          aab_files=(deploy-aab/*.aab)
+          if [ "${#aab_files[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 .aab file in deploy-aab/, found ${#aab_files[@]}."
+            exit 1
+          fi
+          AAB_FILE="${aab_files[0]}"
+
+          if [ -f deploy-aab/release-metadata.json ]; then
+            IS_SIGNED="$(jq -r '.signed // false' deploy-aab/release-metadata.json)"
+            if [ "$IS_SIGNED" != "true" ]; then
+              echo "::error::Refusing to deploy an unsigned/debug-signed AAB to Google Play."
+              exit 1
+            fi
+          fi
+
+          CERT_INFO="$(keytool -printcert -jarfile "$AAB_FILE")"
+          if printf '%s' "$CERT_INFO" | grep -q "CN=Android Debug"; then
+            echo "::error::AAB ($AAB_FILE) is signed with the Android Debug key and cannot be uploaded to Google Play."
+            exit 1
+          fi
+
+          RELEASE_TAG=""
+          RELEASE_NAME=""
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            RELEASE_TAG="$WORKFLOW_RUN_TAG"
+            RELEASE_NAME="CacherNews ${WORKFLOW_RUN_TAG}"
+          elif [ -n "$INPUT_RELEASE_TAG" ]; then
+            RELEASE_TAG="$INPUT_RELEASE_TAG"
+            RELEASE_NAME="CacherNews ${INPUT_RELEASE_TAG}"
+          else
+            RELEASE_NAME="CacherNews v${FRESH_VERSION_NAME} (${FRESH_VERSION_CODE})"
+          fi
+
+          MAPPING_FILE=""
+          if [ -f deploy-aab/mapping.txt ]; then
+            MAPPING_FILE="deploy-aab/mapping.txt"
+          fi
+
+          mkdir -p release-notes
+          NOTES=""
+          if [ -n "$RELEASE_TAG" ]; then
+            NOTES="$(gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" --json body --jq '.body' 2>/dev/null || true)"
+          fi
+          if [ -z "$NOTES" ]; then
+            NOTES="${RELEASE_NAME} - Offline-first Hacker News reader for Android."
+          fi
+          # Google Play limits changelog entries to 500 Unicode characters per locale
+          python3 -c 'import sys; sys.stdout.write(sys.stdin.read().strip()[:500])' <<< "$NOTES" > release-notes/whatsnew-en-US
+
+          echo "aab_file=$AAB_FILE" >> "$GITHUB_OUTPUT"
+          echo "mapping_file=$MAPPING_FILE" >> "$GITHUB_OUTPUT"
+          echo "release_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
+          echo "Prepared ${AAB_FILE} for Google Play production track (${RELEASE_NAME})"
+
+      - name: Upload AAB to Google Play (Production Track)
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.cachernews.app
+          releaseFiles: ${{ steps.prepare_upload.outputs.aab_file }}
+          releaseName: ${{ steps.prepare_upload.outputs.release_name }}
+          track: production
+          status: ${{ github.event_name == 'workflow_dispatch' && inputs.release_status || 'completed' }}
+          inAppUpdatePriority: ${{ github.event_name == 'workflow_dispatch' && inputs.in_app_update_priority || '0' }}
+          userFraction: ${{ github.event_name == 'workflow_dispatch' && inputs.release_status == 'inProgress' && inputs.user_fraction || '' }}
+          mappingFile: ${{ steps.prepare_upload.outputs.mapping_file }}
+          whatsNewDirectory: release-notes
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/upload-keystore.jks"
