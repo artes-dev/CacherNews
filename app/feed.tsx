@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -65,6 +66,22 @@ export default function FeedScreen() {
   const selectedStoryId = useNavigationStore((s) => s.selectedStoryId);
   const setSelectedStoryId = useNavigationStore((s) => s.setSelectedStoryId);
   const setActiveDetailTab = useNavigationStore((s) => s.setActiveDetailTab);
+  const masterPaneCollapsed = useNavigationStore((s) => s.masterPaneCollapsed);
+  const setMasterPaneCollapsed = useNavigationStore((s) => s.setMasterPaneCollapsed);
+  const toggleMasterPaneCollapsed = useNavigationStore((s) => s.toggleMasterPaneCollapsed);
+
+  const isMasterCollapsed = layout.isDualPane && masterPaneCollapsed && selectedStoryId !== null;
+
+  useEffect(() => {
+    if (!isMasterCollapsed) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMasterPaneCollapsed(false);
+      return true;
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [isMasterCollapsed, setMasterPaneCollapsed]);
 
   const [stories, setStories] = useState<StoryWithStatus[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -612,6 +629,8 @@ export default function FeedScreen() {
       <StoryDetailPane
         storyId={selectedStoryId}
         embedded
+        masterCollapsed={isMasterCollapsed}
+        onToggleMasterCollapsed={layout.isDualPane ? toggleMasterPaneCollapsed : undefined}
         onSelectStory={(nextId) => setSelectedStoryId(nextId)}
         onStoryHidden={() => setSelectedStoryId(null)}
       />
@@ -622,6 +641,7 @@ export default function FeedScreen() {
     <SplitLayout
       master={renderMasterFeed()}
       detail={renderDetailPane()}
+      masterCollapsed={isMasterCollapsed}
       showDetailInCompact={false}
     />
   );

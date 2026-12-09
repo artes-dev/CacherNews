@@ -35,10 +35,13 @@ const DEFAULT_NAV: PersistedNavigationState = {
 
 export interface NavigationStoreState extends PersistedNavigationState {
   hydrated: boolean;
+  masterPaneCollapsed: boolean;
   hydrateNavigation: (db?: DbExecutor) => Promise<void>;
   setActiveFeed: (feed: NavigationFeed, db?: DbExecutor) => void;
   setSelectedStoryId: (storyId: number | null, db?: DbExecutor) => void;
   setActiveDetailTab: (tab: DetailTab, db?: DbExecutor) => void;
+  setMasterPaneCollapsed: (collapsed: boolean) => void;
+  toggleMasterPaneCollapsed: () => void;
   setDraftComment: (parentId: number, text: string, db?: DbExecutor) => void;
   clearDraftComment: (parentId: number, db?: DbExecutor) => void;
 }
@@ -94,6 +97,7 @@ function persistNavSnapshot(state: PersistedNavigationState, db?: DbExecutor): v
 export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   ...DEFAULT_NAV,
   hydrated: false,
+  masterPaneCollapsed: false,
 
   async hydrateNavigation(db?: DbExecutor): Promise<void> {
     try {
@@ -115,13 +119,24 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   },
 
   setSelectedStoryId(storyId: number | null, db?: DbExecutor): void {
-    set({ selectedStoryId: storyId });
+    set((state) => ({
+      selectedStoryId: storyId,
+      masterPaneCollapsed: storyId === null ? false : state.masterPaneCollapsed,
+    }));
     persistNavSnapshot(get(), db);
   },
 
   setActiveDetailTab(tab: DetailTab, db?: DbExecutor): void {
     set({ activeDetailTab: tab });
     persistNavSnapshot(get(), db);
+  },
+
+  setMasterPaneCollapsed(collapsed: boolean): void {
+    set({ masterPaneCollapsed: collapsed });
+  },
+
+  toggleMasterPaneCollapsed(): void {
+    set((state) => ({ masterPaneCollapsed: !state.masterPaneCollapsed }));
   },
 
   setDraftComment(parentId: number, text: string, db?: DbExecutor): void {

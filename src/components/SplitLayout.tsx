@@ -8,6 +8,7 @@ export interface SplitLayoutProps {
   detail: React.ReactNode;
   secondaryDetail?: React.ReactNode;
   showDetailInCompact?: boolean;
+  masterCollapsed?: boolean;
   onLayoutChange?: (layout: FoldableLayoutResult) => void;
 }
 
@@ -16,6 +17,7 @@ export function SplitLayout({
   detail,
   secondaryDetail,
   showDetailInCompact = false,
+  masterCollapsed = false,
 }: SplitLayoutProps) {
   const theme = useTheme();
   const layout = useFoldableLayout();
@@ -31,36 +33,41 @@ export function SplitLayout({
   return (
     <View style={[styles.dualPaneRow, { backgroundColor: theme.canvas }]}>
       <View
+        pointerEvents={masterCollapsed ? 'none' : 'auto'}
+        importantForAccessibility={masterCollapsed ? 'no-hide-descendants' : 'auto'}
         style={[
           styles.masterPane,
           {
             width: layout.masterWidth,
             backgroundColor: theme.surface,
           },
+          masterCollapsed ? styles.collapsedMaster : null,
         ]}
       >
         {master}
       </View>
 
-      <View
-        style={[
-          styles.gutter,
-          {
-            width: layout.hingeGutterDp,
-            backgroundColor: layout.hasActiveHinge ? theme.canvas : theme.border,
-          },
-        ]}
-      >
-        {layout.hasActiveHinge && (
-          <View style={[styles.hingeCreaseLine, { backgroundColor: theme.border }]} />
-        )}
-      </View>
+      {!masterCollapsed && (
+        <View
+          style={[
+            styles.gutter,
+            {
+              width: layout.hingeGutterDp,
+              backgroundColor: layout.hasActiveHinge ? theme.canvas : theme.border,
+            },
+          ]}
+        >
+          {layout.hasActiveHinge && (
+            <View style={[styles.hingeCreaseLine, { backgroundColor: theme.border }]} />
+          )}
+        </View>
+      )}
 
       <View
         style={[
           styles.detailPane,
           {
-            width: layout.detailWidth,
+            width: masterCollapsed ? layout.width : layout.detailWidth,
             backgroundColor: theme.canvas,
           },
         ]}
@@ -90,6 +97,14 @@ const styles = StyleSheet.create({
   },
   masterPane: {
     height: '100%',
+  },
+  collapsedMaster: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    opacity: 0,
+    zIndex: -1,
   },
   gutter: {
     height: '100%',

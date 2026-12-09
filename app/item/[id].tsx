@@ -42,6 +42,8 @@ import { formatRelativeTime } from '@/utils/timeFormat';
 export interface StoryDetailPaneProps {
   storyId: number;
   embedded?: boolean;
+  masterCollapsed?: boolean;
+  onToggleMasterCollapsed?: () => void;
   onSelectStory?: (storyId: number) => void;
   onStoryHidden?: (storyId: number) => void;
 }
@@ -55,6 +57,8 @@ interface ReplyTarget {
 export function StoryDetailPane({
   storyId,
   embedded = false,
+  masterCollapsed = false,
+  onToggleMasterCollapsed,
   onSelectStory,
   onStoryHidden,
 }: StoryDetailPaneProps) {
@@ -506,7 +510,7 @@ export function StoryDetailPane({
     [router]
   );
 
-  const paneWidth = embedded ? layout.detailWidth : layout.width;
+  const paneWidth = embedded && !masterCollapsed ? layout.detailWidth : layout.width;
   const isNarrowHeader = paneWidth > 0 && paneWidth < 360;
   const canSplitInPane = layout.canSideBySide && paneWidth >= 600;
 
@@ -754,7 +758,7 @@ export function StoryDetailPane({
         ]}
       >
         <View style={[styles.topLeft, isNarrowHeader ? { gap: 4 } : null]}>
-          {!embedded && (
+          {!embedded ? (
             <Pressable
               onPress={() => router.back()}
               hitSlop={10}
@@ -764,7 +768,41 @@ export function StoryDetailPane({
             >
               <Ionicons name="arrow-back" size={22} color={theme.textPrimary} />
             </Pressable>
-          )}
+          ) : onToggleMasterCollapsed ? (
+            <Pressable
+              onPress={onToggleMasterCollapsed}
+              hitSlop={8}
+              style={[
+                styles.paneToggleBtn,
+                {
+                  backgroundColor: theme.surfaceSecondary,
+                  borderColor: theme.border,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={
+                masterCollapsed ? 'Show story list' : 'Hide story list for full width'
+              }
+            >
+              <Ionicons
+                name={masterCollapsed ? 'chevron-forward' : 'chevron-back'}
+                size={16}
+                color={theme.textPrimary}
+              />
+              {masterCollapsed && (
+                <Text
+                  style={{
+                    color: theme.textPrimary,
+                    fontSize: 12,
+                    fontWeight: '700',
+                    marginLeft: 3,
+                  }}
+                >
+                  Stories
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
 
           {availableTabs.length > 1 ? (
             <View
@@ -848,7 +886,7 @@ export function StoryDetailPane({
             <Text style={{ color: theme.textPrimary, fontSize: 13, fontWeight: '700' }}>Aa</Text>
           </Pressable>
 
-          {!embedded && <StatusDot size={isNarrowHeader ? 10 : 12} />}
+          {(!embedded || masterCollapsed) && <StatusDot size={isNarrowHeader ? 10 : 12} />}
         </View>
       </View>
 
@@ -1148,6 +1186,16 @@ const styles = StyleSheet.create({
   },
   iconBtn: {
     padding: 4,
+  },
+  paneToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    flexShrink: 0,
   },
   aaButton: {
     borderWidth: 1,

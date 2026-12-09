@@ -1,15 +1,30 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from 'react-native-gesture-handler/ReanimatedSwipeable';
+import {
+  GestureDetector,
+  usePanGesture,
+  type PanGestureActiveEvent,
+} from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import type { StoryWithStatus } from '@/db/types';
 import { useTheme } from '@/hooks/useTheme';
 import { useTypography } from '@/hooks/useTypography';
 import { useSettingsStore } from '@/store/settingsStore';
 import { formatRelativeTime } from '@/utils/timeFormat';
+
+const LEFT_ACTION_WIDTH = 92;
+const RIGHT_ACTION_WIDTH = 144;
+const SWIPE_SPRING_CONFIG = {
+  damping: 26,
+  stiffness: 280,
+  overshootClamping: true,
+};
 
 export interface StoryCardProps {
   story: StoryWithStatus;
@@ -43,7 +58,67 @@ export function StoryCard({
   const showDomainBadges = useSettingsStore((s) => s.settings.showDomainBadges);
   const showCacheIcons = useSettingsStore((s) => s.settings.showCacheIcons);
 
-  const swipeRef = useRef<SwipeableMethods>(null);
+  const translateX = useSharedValue(0);
+  const startX = useSharedValue(0);
+
+  // Reset swipe offset when FlashList recycles a cell for a different story
+  useEffect(() => {
+    translateX.value = 0;
+    startX.value = 0;
+  }, [story.id, translateX, startX]);
+
+  const closeSwipe = useCallback(() => {
+    translateX.value = withSpring(0, SWIPE_SPRING_CONFIG);
+  }, [translateX]);
+
+  const hasLeftActions = Boolean(onToggleBookmark);
+  const hasRightActions = Boolean(onToggleRead || onDownloadArticle);
+  const maxLeftDrag = hasLeftActions ? LEFT_ACTION_WIDTH : 0;
+  const maxRightDrag = hasRightActions ? RIGHT_ACTION_WIDTH : 0;
+
+  const panConfig = useMemo(
+    () => ({
+      enabled: hasLeftActions || hasRightActions,
+      // Require a deliberate 32dp horizontal drag and yield immediately on 8dp vertical scroll
+      activeOffsetX: [-32, 32] as [number, number],
+      failOffsetY: [-8, 8] as [number, number],
+      onActivate: () => {
+        'worklet';
+        startX.value = translateX.value;
+      },
+      onUpdate: (event: PanGestureActiveEvent) => {
+        'worklet';
+        const next = startX.value + event.translationX;
+        translateX.value = Math.max(-maxRightDrag, Math.min(maxLeftDrag, next));
+      },
+      onDeactivate: (event: PanGestureActiveEvent) => {
+        'worklet';
+        const projected = translateX.value + event.velocityX * 0.06;
+        let dest = 0;
+        if (maxLeftDrag > 0 && projected > maxLeftDrag * 0.45) {
+          dest = maxLeftDrag;
+        } else if (maxRightDrag > 0 && projected < -maxRightDrag * 0.45) {
+          dest = -maxRightDrag;
+        }
+        translateX.value = withSpring(dest, SWIPE_SPRING_CONFIG);
+      },
+    }),
+    [hasLeftActions, hasRightActions, maxLeftDrag, maxRightDrag, startX, translateX]
+  );
+
+  const panGesture = usePanGesture(panConfig);
+
+  const cardAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
+
+  const leftTrayAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: translateX.value > 1 ? 1 : 0,
+  }));
+
+  const rightTrayAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: translateX.value < -1 ? 1 : 0,
+  }));
 
   const isRead = story.is_read === 1;
   const isBookmarked = story.is_bookmarked === 1;
@@ -109,89 +184,109 @@ export function StoryCard({
   };
 
   const renderLeftActions = () => (
-    <Pressable
-      onPress={() => {
-        swipeRef.current?.close();
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        onToggleBookmark?.(story);
-      }}
-      style={[styles.swipeActionLeft, { backgroundColor: theme.swipeBookmark }]}
-      accessibilityRole="button"
-      accessibilityLabel={isBookmarked ? 'Remove bookmark' : 'Bookmark story'}
-    >
-      <Ionicons
-        name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-        size={20}
-        color="#FFFFFF"
-      />
-      <Text style={styles.swipeActionLabel}>
-        {isBookmarked ? 'Unbookmark' : 'Bookmark'}
-      </Text>
-    </Pressable>
+    <Animated.View style={[styles.leftTrayWrap, leftTrayAnimatedStyle]}>
+      <Pressable
+        onPress={() => {
+          closeSwipe();
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          onToggleBookmark?.(story);
+        }}
+        style={[styles.swipeActionLeft, { backgroundColor: theme.swipeBookmark }]}
+        accessibilityRole="button"
+        accessibilityLabel={isBookmarked ? 'Remove bookmark' : 'Bookmark story'}
+      >
+        <Ionicons
+          name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+          size={20}
+          color="#FFFFFF"
+        />
+        <Text style={styles.swipeActionLabel}>
+          {isBookmarked ? 'Unbookmark' : 'Bookmark'}
+        </Text>
+      </Pressable>
+    </Animated.View>
   );
 
   const renderRightActions = () => (
-    <View style={styles.swipeTrayRight}>
-      <Pressable
-        onPress={() => {
-          swipeRef.current?.close();
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          onToggleRead?.(story);
-        }}
-        style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeRead }]}
-        accessibilityRole="button"
-        accessibilityLabel={isRead ? 'Mark unread' : 'Mark read'}
-      >
-        <Ionicons
-          name={isRead ? 'mail-unread-outline' : 'checkmark-done-outline'}
-          size={19}
-          color="#FFFFFF"
-        />
-        <Text style={styles.swipeActionLabel}>{isRead ? 'Unread' : 'Read'}</Text>
-      </Pressable>
+    <Animated.View style={[styles.rightTrayWrap, rightTrayAnimatedStyle]}>
+      <View style={styles.swipeTrayRight}>
+        <Pressable
+          onPress={() => {
+            closeSwipe();
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            onToggleRead?.(story);
+          }}
+          style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeRead }]}
+          accessibilityRole="button"
+          accessibilityLabel={isRead ? 'Mark unread' : 'Mark read'}
+        >
+          <Ionicons
+            name={isRead ? 'mail-unread-outline' : 'checkmark-done-outline'}
+            size={19}
+            color="#FFFFFF"
+          />
+          <Text style={styles.swipeActionLabel}>{isRead ? 'Unread' : 'Read'}</Text>
+        </Pressable>
 
-      <Pressable
-        onPress={() => {
-          swipeRef.current?.close();
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          onDownloadArticle?.(story);
-        }}
-        style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeDownload }]}
-        accessibilityRole="button"
-        accessibilityLabel="Download article"
-      >
-        <Ionicons name="cloud-download-outline" size={19} color="#FFFFFF" />
-        <Text style={styles.swipeActionLabel}>Cache</Text>
-      </Pressable>
-    </View>
+        <Pressable
+          onPress={() => {
+            closeSwipe();
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            onDownloadArticle?.(story);
+          }}
+          style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeDownload }]}
+          accessibilityRole="button"
+          accessibilityLabel="Download article"
+        >
+          <Ionicons name="cloud-download-outline" size={19} color="#FFFFFF" />
+          <Text style={styles.swipeActionLabel}>Cache</Text>
+        </Pressable>
+      </View>
+    </Animated.View>
   );
 
   return (
-    <ReanimatedSwipeable
-      ref={swipeRef}
-      renderLeftActions={onToggleBookmark ? renderLeftActions : undefined}
-      renderRightActions={
-        onToggleRead || onDownloadArticle ? renderRightActions : undefined
-      }
-      overshootLeft={false}
-      overshootRight={false}
-      friction={2}
-    >
-      <Pressable
-        onPress={() => onPress?.(story)}
-        onLongPress={() => onLongPress?.(story)}
-        style={[
-          styles.card,
-          {
-            backgroundColor: isSelected ? theme.accentSoft : theme.surface,
-            borderBottomColor: theme.border,
-            paddingVertical: verticalPad,
-            borderLeftColor: isSelected ? theme.accent : 'transparent',
-            borderLeftWidth: isSelected ? 3 : 0,
-          },
-        ]}
-        accessibilityRole="button"
-      >
+    <View style={[styles.swipeContainer, { backgroundColor: theme.surface }]}>
+      <View style={styles.actionsBackdrop} pointerEvents="box-none">
+        {hasLeftActions ? renderLeftActions() : <View />}
+        {hasRightActions ? renderRightActions() : <View />}
+      </View>
+
+      <GestureDetector gesture={panGesture} touchAction="pan-y">
+        <Animated.View
+          style={[
+            styles.cardSurfaceWrap,
+            { backgroundColor: theme.surface },
+            cardAnimatedStyle,
+          ]}
+        >
+          <Pressable
+            onPress={() => {
+              if (Math.abs(translateX.value) > 4) {
+                closeSwipe();
+                return;
+              }
+              onPress?.(story);
+            }}
+            onLongPress={() => {
+              if (Math.abs(translateX.value) > 4) {
+                closeSwipe();
+                return;
+              }
+              onLongPress?.(story);
+            }}
+            style={[
+              styles.card,
+              {
+                backgroundColor: isSelected ? theme.accentSoft : theme.surface,
+                borderBottomColor: theme.border,
+                paddingVertical: verticalPad,
+                borderLeftColor: isSelected ? theme.accent : 'transparent',
+                borderLeftWidth: isSelected ? 3 : 0,
+              },
+            ]}
+            accessibilityRole="button"
+          >
         <View style={styles.mainRow}>
           {displayRank != null && (
             <Text
@@ -316,12 +411,32 @@ export function StoryCard({
             </Text>
           </Pressable>
         </View>
-      </Pressable>
-    </ReanimatedSwipeable>
+          </Pressable>
+        </Animated.View>
+      </GestureDetector>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  swipeContainer: {
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  actionsBackdrop: {
+    ...StyleSheet.absoluteFill,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  leftTrayWrap: {
+    height: '100%',
+  },
+  rightTrayWrap: {
+    height: '100%',
+  },
+  cardSurfaceWrap: {
+    width: '100%',
+  },
   card: {
     paddingHorizontal: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -383,16 +498,19 @@ const styles = StyleSheet.create({
   swipeActionLeft: {
     justifyContent: 'center',
     alignItems: 'center',
-    width: 92,
+    width: LEFT_ACTION_WIDTH,
+    height: '100%',
     paddingHorizontal: 8,
   },
   swipeTrayRight: {
     flexDirection: 'row',
+    height: '100%',
   },
   swipeActionRightBtn: {
     justifyContent: 'center',
     alignItems: 'center',
-    width: 72,
+    width: RIGHT_ACTION_WIDTH / 2,
+    height: '100%',
     paddingHorizontal: 6,
   },
   swipeActionLabel: {
