@@ -746,7 +746,7 @@ export function StoryDetailPane({
           {
             backgroundColor: theme.surface,
             borderBottomColor: theme.border,
-            paddingTop: embedded ? 8 : Math.max(insets.top, 8),
+            paddingTop: insets.top + 8,
             paddingHorizontal: isNarrowHeader ? 8 : 12,
             gap: isNarrowHeader ? 6 : 8,
           },
@@ -1125,7 +1125,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    paddingBottom: 8,
+    paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   topLeft: {
@@ -1162,7 +1162,7 @@ const styles = StyleSheet.create({
   tabPill: {
     flexShrink: 1,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 7,
     borderRadius: 6,
   },
   centered: {

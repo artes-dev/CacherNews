@@ -141,7 +141,7 @@ export default function UserProfileScreen() {
           {
             backgroundColor: theme.surface,
             borderBottomColor: theme.border,
-            paddingTop: Math.max(insets.top, 8),
+            paddingTop: insets.top + 8,
           },
         ]}
       >

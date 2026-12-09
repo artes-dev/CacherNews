@@ -181,7 +181,7 @@ export default function SearchScreen() {
           {
             backgroundColor: theme.surface,
             borderBottomColor: theme.border,
-            paddingTop: Math.max(insets.top, 8),
+            paddingTop: insets.top + 8,
           },
         ]}
       >

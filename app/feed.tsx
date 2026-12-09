@@ -365,7 +365,7 @@ export default function FeedScreen() {
           {
             backgroundColor: theme.surface,
             borderBottomColor: theme.border,
-            paddingTop: Math.max(insets.top, 8),
+            paddingTop: insets.top + 8,
             paddingHorizontal: isNarrowMaster ? 10 : 14,
             gap: isNarrowMaster ? 6 : 8,
           },
