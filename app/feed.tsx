@@ -169,7 +169,7 @@ export default function FeedScreen() {
         tapMode === 'smart_split' &&
         canSplitDetail &&
         story.url &&
-        story.article_status === 'cached'
+        (isEffectivelyOnline || story.article_status === 'cached')
       ) {
         setActiveDetailTab('split');
         if (!layout.isDualPane) {
@@ -187,6 +187,9 @@ export default function FeedScreen() {
       settings.defaultTapBehavior,
       layout.canSideBySide,
       layout.isDualPane,
+      layout.detailWidth,
+      layout.width,
+      isEffectivelyOnline,
       setSelectedStoryId,
       setActiveDetailTab,
       router,

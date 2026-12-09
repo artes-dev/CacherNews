@@ -145,6 +145,7 @@ export default function ReaderScreen() {
 
       <ReaderView
         storyId={storyId}
+        storyUrl={story?.url}
         downloading={downloadingArticle}
         onSwitchToComments={() => {
           setActiveDetailTab('comments');

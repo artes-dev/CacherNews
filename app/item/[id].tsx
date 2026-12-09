@@ -875,6 +875,7 @@ export function StoryDetailPane({
       ) : resolvedTab === 'article' ? (
         <ReaderView
           storyId={story.id}
+          storyUrl={story.url}
           downloading={downloadingArticle}
           onSwitchToComments={() => setActiveDetailTab('comments')}
           onOpenCachedStory={openCachedStory}
@@ -912,6 +913,7 @@ export function StoryDetailPane({
           <View style={styles.splitHalf}>
             <ReaderView
               storyId={story.id}
+              storyUrl={story.url}
               downloading={downloadingArticle}
               onOpenCachedStory={openCachedStory}
               onOpenCachedArticle={openCachedArticle}

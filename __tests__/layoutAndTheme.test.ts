@@ -22,7 +22,11 @@ import {
   buildFlattenedCommentTree,
   computeCollapsedIdsForDepth,
 } from '@/components/CommentTree';
-import { buildOfflineReaderHtml, READER_CSP_META } from '@/components/ReaderView';
+import {
+  buildOfflineReaderHtml,
+  READER_CSP_META,
+  resolveArticleViewMode,
+} from '@/components/ReaderView';
 import { closeDb, initDbWithExecutor, metaRepo, setDbExecutor } from '@/db';
 import { NodeSqliteAdapter } from '@/db/nodeSqliteAdapter';
 import type { CommentRecord } from '@/db/types';
@@ -390,6 +394,24 @@ describe('CommentTree Pure Tree Builder & Offline Reader HTML Builder', () => {
     expect(rawHtml).toContain(READER_CSP_META);
     expect(rawHtml).toContain('max-width:68ch');
     expect(rawHtml).toContain('Raw content');
+  });
+
+  it('resolveArticleViewMode uses live WebView when online with an HTTP(S) URL and offline Reader/Raw HTML when offline', () => {
+    expect(
+      resolveArticleViewMode({ isEffectivelyOnline: true, storyUrl: 'https://example.com/post' })
+    ).toBe('live');
+    expect(
+      resolveArticleViewMode({ isEffectivelyOnline: true, storyUrl: 'http://example.com/post' })
+    ).toBe('live');
+    expect(
+      resolveArticleViewMode({ isEffectivelyOnline: false, storyUrl: 'https://example.com/post' })
+    ).toBe('offline');
+    expect(
+      resolveArticleViewMode({ isEffectivelyOnline: true, storyUrl: null })
+    ).toBe('offline');
+    expect(
+      resolveArticleViewMode({ isEffectivelyOnline: true, storyUrl: 'javascript:alert(1)' })
+    ).toBe('offline');
   });
 });
 

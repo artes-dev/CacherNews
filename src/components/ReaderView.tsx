@@ -166,8 +166,22 @@ export function buildOfflineReaderHtml(
 </html>`;
 }
 
+export type ArticleViewMode = 'live' | 'offline';
+
+export function resolveArticleViewMode(input: {
+  isEffectivelyOnline: boolean;
+  storyUrl?: string | null;
+}): ArticleViewMode {
+  const url = input.storyUrl?.trim() ?? '';
+  if (input.isEffectivelyOnline && (url.startsWith('http://') || url.startsWith('https://'))) {
+    return 'live';
+  }
+  return 'offline';
+}
+
 export interface ReaderViewProps {
   storyId: number;
+  storyUrl?: string | null;
   downloading?: boolean;
   fileStorage?: FileStorageAdapter;
   onSwitchToComments?: () => void;
@@ -178,6 +192,7 @@ export interface ReaderViewProps {
 
 export function ReaderView({
   storyId,
+  storyUrl,
   downloading = false,
   fileStorage = getSharedFileStorage(),
   onSwitchToComments,
@@ -189,6 +204,14 @@ export function ReaderView({
   const type = useTypography();
   const { isEffectivelyOnline } = useNetworkStatus();
 
+  const liveWebViewRef = useRef<WebView<object> | null>(null);
+  const [resolvedStoryUrl, setResolvedStoryUrl] = useState<string | null>(storyUrl ?? null);
+  const [currentLiveUrl, setCurrentLiveUrl] = useState<string | null>(storyUrl ?? null);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
+  const [liveProgress, setLiveProgress] = useState(0);
+  const [liveLoadError, setLiveLoadError] = useState<string | null>(null);
+
   const [article, setArticle] = useState<ArticleRecord | null>(null);
   const [loadedStoryId, setLoadedStoryId] = useState<number | null>(null);
   const [rawMode, setRawMode] = useState(false);
@@ -196,8 +219,39 @@ export function ReaderView({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [aaOpen, setAaOpen] = useState(false);
-  const autoFetchedStoryIdRef = useRef<number | null>(null);
   const loadRequestIdRef = useRef(0);
+
+  // Keep live URL synced with prop or local story record
+  useEffect(() => {
+    setCanGoBack(false);
+    setCanGoForward(false);
+    setLiveProgress(0);
+    setLiveLoadError(null);
+
+    if (storyUrl !== undefined) {
+      setResolvedStoryUrl(storyUrl ?? null);
+      setCurrentLiveUrl(storyUrl ?? null);
+      return;
+    }
+
+    let cancelled = false;
+    void storiesRepo.getStoryById(storyId).then((story) => {
+      if (!cancelled) {
+        const url = story?.url ?? null;
+        setResolvedStoryUrl(url);
+        setCurrentLiveUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [storyId, storyUrl]);
+
+  const liveUrl = resolvedStoryUrl ?? article?.final_url ?? article?.url ?? null;
+  const viewMode = resolveArticleViewMode({
+    isEffectivelyOnline,
+    storyUrl: liveUrl,
+  });
 
   const loadArticle = useCallback(async () => {
     const reqId = ++loadRequestIdRef.current;
@@ -247,24 +301,6 @@ export function ReaderView({
   useEffect(() => {
     void loadArticle();
   }, [loadArticle]);
-
-  // Automatically fetch and cache uncached articles on demand when online
-  useEffect(() => {
-    if (
-      loading ||
-      downloading ||
-      loadedStoryId !== storyId ||
-      !isEffectivelyOnline ||
-      !onDownloadArticle
-    ) {
-      return;
-    }
-    if (article && article.status !== 'pending') return;
-    if (autoFetchedStoryIdRef.current === storyId) return;
-
-    autoFetchedStoryIdRef.current = storyId;
-    onDownloadArticle(storyId);
-  }, [loading, downloading, loadedStoryId, isEffectivelyOnline, onDownloadArticle, article, storyId]);
 
   useDbSubscription(
     ['articles'],
@@ -350,6 +386,252 @@ export function ReaderView({
   );
 
   const hasRawHtml = Boolean(article?.raw_html_path);
+  const isCachedOffline = article?.status === 'cached';
+
+  const handleOpenInBrowser = useCallback(async () => {
+    const target = currentLiveUrl ?? liveUrl;
+    if (!target) return;
+    try {
+      await WebBrowser.openBrowserAsync(target);
+    } catch {
+      await Linking.openURL(target).catch(() => {
+        Alert.alert('Unable to Open Link', target);
+      });
+    }
+  }, [currentLiveUrl, liveUrl]);
+
+  if (viewMode === 'live' && liveUrl) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.canvas }]}>
+        <View
+          style={[
+            styles.toolbar,
+            { backgroundColor: theme.surface, borderBottomColor: theme.border },
+          ]}
+        >
+          <View style={styles.toolbarLeft}>
+            <Pressable
+              onPress={() => liveWebViewRef.current?.goBack()}
+              disabled={!canGoBack}
+              hitSlop={6}
+              style={[
+                styles.navIconBtn,
+                {
+                  backgroundColor: theme.surfaceSecondary,
+                  borderColor: theme.border,
+                  opacity: canGoBack ? 1 : 0.4,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <Ionicons name="chevron-back" size={16} color={theme.textPrimary} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => liveWebViewRef.current?.goForward()}
+              disabled={!canGoForward}
+              hitSlop={6}
+              style={[
+                styles.navIconBtn,
+                {
+                  backgroundColor: theme.surfaceSecondary,
+                  borderColor: theme.border,
+                  opacity: canGoForward ? 1 : 0.4,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Forward"
+            >
+              <Ionicons name="chevron-forward" size={16} color={theme.textPrimary} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                setLiveLoadError(null);
+                liveWebViewRef.current?.reload();
+              }}
+              hitSlop={6}
+              style={[
+                styles.navIconBtn,
+                { backgroundColor: theme.surfaceSecondary, borderColor: theme.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Reload webpage"
+            >
+              <Ionicons name="refresh" size={15} color={theme.textPrimary} />
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                void handleOpenInBrowser();
+              }}
+              hitSlop={6}
+              style={[
+                styles.navIconBtn,
+                { backgroundColor: theme.surfaceSecondary, borderColor: theme.border },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Open in browser"
+            >
+              <Ionicons name="open-outline" size={15} color={theme.textPrimary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.toolbarRight}>
+            {onDownloadArticle && (
+              <Pressable
+                onPress={() => onDownloadArticle(storyId)}
+                disabled={downloading}
+                style={[
+                  styles.toolBtn,
+                  {
+                    backgroundColor: isCachedOffline ? theme.accentSoft : theme.surfaceSecondary,
+                    borderColor: isCachedOffline ? theme.statusOnline : theme.border,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={isCachedOffline ? 'Article cached offline' : 'Cache article for offline reading'}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color={theme.accent} />
+                ) : (
+                  <Ionicons
+                    name={isCachedOffline ? 'checkmark-circle' : 'cloud-download-outline'}
+                    size={14}
+                    color={isCachedOffline ? theme.statusOnline : theme.textPrimary}
+                  />
+                )}
+                <Text
+                  style={{
+                    color: isCachedOffline ? theme.statusOnline : theme.textPrimary,
+                    fontSize: 12,
+                    fontWeight: '600',
+                    marginLeft: 5,
+                  }}
+                >
+                  {downloading ? 'Caching...' : isCachedOffline ? 'Cached' : 'Cache'}
+                </Text>
+              </Pressable>
+            )}
+
+            {onSwitchToComments && (
+              <Pressable
+                onPress={onSwitchToComments}
+                style={[
+                  styles.toolBtn,
+                  { backgroundColor: theme.surfaceSecondary, borderColor: theme.border },
+                ]}
+                accessibilityRole="button"
+              >
+                <Ionicons name="chatbubbles-outline" size={14} color={theme.accent} />
+                <Text
+                  style={{
+                    color: theme.accent,
+                    fontSize: 12,
+                    fontWeight: '700',
+                    marginLeft: 5,
+                  }}
+                >
+                  Comments
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+
+        {liveProgress > 0 && liveProgress < 1 && (
+          <View style={[styles.progressTrack, { backgroundColor: theme.border }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.round(liveProgress * 100)}%`,
+                  backgroundColor: theme.accent,
+                },
+              ]}
+            />
+          </View>
+        )}
+
+        {liveLoadError ? (
+          <View style={styles.centered}>
+            <Ionicons name="cloud-offline-outline" size={36} color={theme.danger} />
+            <Text
+              style={{
+                color: theme.textPrimary,
+                fontSize: type.sizes.subhead,
+                fontWeight: '700',
+                marginTop: 12,
+                textAlign: 'center',
+              }}
+            >
+              Failed to Load Webpage
+            </Text>
+            <Text
+              style={{
+                color: theme.textSecondary,
+                fontSize: type.sizes.meta,
+                marginTop: 6,
+                textAlign: 'center',
+                maxWidth: 320,
+              }}
+            >
+              {liveLoadError}
+            </Text>
+            <Pressable
+              onPress={() => {
+                setLiveLoadError(null);
+                liveWebViewRef.current?.reload();
+              }}
+              style={[styles.downloadBtn, { backgroundColor: theme.accent }]}
+            >
+              <Ionicons name="refresh" size={16} color={theme.accentText} />
+              <Text
+                style={{
+                  color: theme.accentText,
+                  fontSize: type.sizes.meta,
+                  fontWeight: '700',
+                  marginLeft: 6,
+                }}
+              >
+                Retry
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <WebView
+            key={`live-${storyId}`}
+            ref={liveWebViewRef}
+            style={[styles.webview, { backgroundColor: '#FFFFFF' }]}
+            source={{ uri: liveUrl }}
+            javaScriptEnabled={true}
+            domStorageEnabled={true}
+            sharedCookiesEnabled={true}
+            thirdPartyCookiesEnabled={true}
+            allowsInlineMediaPlayback={true}
+            allowsFullscreenVideo={true}
+            setSupportMultipleWindows={false}
+            pullToRefreshEnabled={true}
+            startInLoadingState={true}
+            onLoadProgress={({ nativeEvent }) => {
+              setLiveProgress(nativeEvent.progress);
+            }}
+            onNavigationStateChange={(navState) => {
+              setCanGoBack(navState.canGoBack);
+              setCanGoForward(navState.canGoForward);
+              if (navState.url) {
+                setCurrentLiveUrl(navState.url);
+              }
+            }}
+            onError={({ nativeEvent }) => {
+              setLiveLoadError(nativeEvent.description || 'Could not load webpage');
+            }}
+          />
+        )}
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: theme.canvas }]}>
@@ -430,6 +712,7 @@ export function ReaderView({
         </View>
       ) : wrappedHtml ? (
         <WebView
+          key={`offline-${storyId}-${rawMode ? 'raw' : 'reader'}`}
           style={[styles.webview, { backgroundColor: theme.canvas }]}
           originWhitelist={['about:*', 'data:*', 'file://*']}
           source={{ html: wrappedHtml, baseUrl: fileStorage.getRootUri() }}
@@ -517,7 +800,27 @@ const styles = StyleSheet.create({
   toolbarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+  },
+  toolbarRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  navIconBtn: {
+    width: 30,
+    height: 30,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  progressTrack: {
+    height: 2,
+    width: '100%',
+  },
+  progressFill: {
+    height: '100%',
   },
   toolBtn: {
     flexDirection: 'row',
