@@ -9,6 +9,8 @@ import { ExpoFileStorageAdapter, type FileStorageAdapter } from '@/utils/fileSto
 import { useSessionStore } from './sessionStore';
 import { extractSyncRuntimeSettings, useSettingsStore } from './settingsStore';
 
+export const ONBOARDING_SEEN_META_KEY = 'onboarding_v1_seen';
+
 let sharedFileStorage: FileStorageAdapter | null = null;
 
 export function getSharedFileStorage(): FileStorageAdapter {
@@ -42,6 +44,7 @@ export interface SyncStoreState {
   toastMessage: string | null;
   toastId: number;
   isStatusSheetOpen: boolean;
+  isOnboardingOpen: boolean;
 
   setRollingSyncing: (syncing: boolean) => void;
   setOutboxFlushing: (flushing: boolean) => void;
@@ -51,6 +54,8 @@ export interface SyncStoreState {
   showToast: (message: string) => void;
   dismissToast: () => void;
   setStatusSheetOpen: (open: boolean) => void;
+  setOnboardingOpen: (open: boolean) => void;
+  dismissOnboarding: (db?: DbExecutor) => Promise<void>;
   hydrateSyncState: (db?: DbExecutor) => Promise<void>;
 }
 
@@ -63,6 +68,7 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
   toastMessage: null,
   toastId: 0,
   isStatusSheetOpen: false,
+  isOnboardingOpen: false,
 
   setRollingSyncing(syncing: boolean): void {
     set({ isRollingSyncing: syncing });
@@ -105,12 +111,26 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
     set({ isStatusSheetOpen: open });
   },
 
+  setOnboardingOpen(open: boolean): void {
+    set({ isOnboardingOpen: open });
+  },
+
+  async dismissOnboarding(db?: DbExecutor): Promise<void> {
+    set({ isOnboardingOpen: false });
+    try {
+      await metaRepo.set(ONBOARDING_SEEN_META_KEY, '1', db ?? getDb());
+    } catch {
+      // Non-fatal persistence failure
+    }
+  },
+
   async hydrateSyncState(db?: DbExecutor): Promise<void> {
     const resolvedDb = db ?? getDb();
     try {
-      const [latestJob, lastSyncAt] = await Promise.all([
+      const [latestJob, lastSyncAt, onboardingSeen] = await Promise.all([
         syncJobsRepo.getActiveOrLatestJob('flight', resolvedDb),
         metaRepo.getNumber(LAST_ROLLING_SYNC_META_KEY, 0, resolvedDb),
+        metaRepo.get(ONBOARDING_SEEN_META_KEY, resolvedDb),
       ]);
       set({
         activeFlightJob: latestJob,
@@ -122,6 +142,7 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
             ? jobToFlightSummary(latestJob)
             : null,
         lastRollingSyncAt: lastSyncAt > 0 ? lastSyncAt : null,
+        isOnboardingOpen: onboardingSeen !== '1',
       });
     } catch {
       // Non-fatal on hydration

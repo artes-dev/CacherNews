@@ -8,3 +8,4 @@ export * from './ReaderView';
 export * from './TypographyPopover';
 export * from './SplitLayout';
 export * from './ToastBanner';
+export * from './OnboardingModal';

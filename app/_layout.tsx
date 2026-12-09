@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { OnboardingModal } from '@/components/OnboardingModal';
 import { StatusSheet } from '@/components/StatusSheet';
 import { ToastBanner } from '@/components/ToastBanner';
 import { initDb } from '@/db/client';
@@ -186,6 +187,7 @@ export default function RootLayout() {
                 router.push('/outbox');
               }}
             />
+            <OnboardingModal />
             <ToastBanner />
           </View>
         )}

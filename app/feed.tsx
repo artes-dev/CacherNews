@@ -345,10 +345,15 @@ export default function FeedScreen() {
       ];
 
       if (story.url) {
-        actions.push({
-          text: 'Download Article for Offline',
-          onPress: () => handleDownloadArticle(story),
-        });
+        if (story.article_status !== 'cached') {
+          actions.push({
+            text:
+              story.article_status === 'failed'
+                ? 'Retry Offline Article Download'
+                : 'Download Article for Offline',
+            onPress: () => handleDownloadArticle(story),
+          });
+        }
         if (isEffectivelyOnline) {
           actions.push({
             text: 'Open in Browser',

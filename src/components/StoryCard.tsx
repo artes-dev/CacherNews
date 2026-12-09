@@ -19,7 +19,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { formatRelativeTime } from '@/utils/timeFormat';
 
 const LEFT_ACTION_WIDTH = 92;
-const RIGHT_ACTION_WIDTH = 144;
+const RIGHT_ACTION_BTN_WIDTH = 72;
 const SWIPE_SPRING_CONFIG = {
   damping: 26,
   stiffness: 280,
@@ -61,20 +61,37 @@ export function StoryCard({
   const translateX = useSharedValue(0);
   const startX = useSharedValue(0);
 
+  const isRead = story.is_read === 1;
+  const isBookmarked = story.is_bookmarked === 1;
+  const displayRank = rank ?? story.rank;
+  const isSelfPost = !story.url;
+
+  const canSwipeRead = Boolean(onToggleRead);
+  const canSwipeCache = Boolean(
+    onDownloadArticle && !isSelfPost && story.article_status !== 'cached'
+  );
+  const hasLeftActions = Boolean(onToggleBookmark);
+  const maxLeftDrag = hasLeftActions ? LEFT_ACTION_WIDTH : 0;
+  const maxRightDrag =
+    (canSwipeRead ? RIGHT_ACTION_BTN_WIDTH : 0) + (canSwipeCache ? RIGHT_ACTION_BTN_WIDTH : 0);
+  const hasRightActions = maxRightDrag > 0;
+
   // Reset swipe offset when FlashList recycles a cell for a different story
   useEffect(() => {
     translateX.value = 0;
     startX.value = 0;
   }, [story.id, translateX, startX]);
 
+  // Clamp swipe offset if the Cache button disappears after background caching finishes
+  useEffect(() => {
+    if (translateX.value < -maxRightDrag) {
+      translateX.value = withSpring(-maxRightDrag, SWIPE_SPRING_CONFIG);
+    }
+  }, [maxRightDrag, translateX]);
+
   const closeSwipe = useCallback(() => {
     translateX.value = withSpring(0, SWIPE_SPRING_CONFIG);
   }, [translateX]);
-
-  const hasLeftActions = Boolean(onToggleBookmark);
-  const hasRightActions = Boolean(onToggleRead || onDownloadArticle);
-  const maxLeftDrag = hasLeftActions ? LEFT_ACTION_WIDTH : 0;
-  const maxRightDrag = hasRightActions ? RIGHT_ACTION_WIDTH : 0;
 
   const panConfig = useMemo(
     () => ({
@@ -120,14 +137,8 @@ export function StoryCard({
     opacity: translateX.value < -1 ? 1 : 0,
   }));
 
-  const isRead = story.is_read === 1;
-  const isBookmarked = story.is_bookmarked === 1;
-  const displayRank = rank ?? story.rank;
-
   const verticalPad =
     listDensity === 'compact' ? 8 : listDensity === 'spacious' ? 16 : 12;
-
-  const isSelfPost = !story.url;
 
   const handlePressCacheDot = () => {
     if (story.article_status === 'failed') {
@@ -235,37 +246,51 @@ export function StoryCard({
   const renderRightActions = () => (
     <Animated.View style={[styles.rightTrayWrap, rightTrayAnimatedStyle]}>
       <View style={styles.swipeTrayRight}>
-        <Pressable
-          onPress={() => {
-            closeSwipe();
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            onToggleRead?.(story);
-          }}
-          style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeRead }]}
-          accessibilityRole="button"
-          accessibilityLabel={isRead ? 'Mark unread' : 'Mark read'}
-        >
-          <Ionicons
-            name={isRead ? 'mail-unread-outline' : 'checkmark-done-outline'}
-            size={19}
-            color="#FFFFFF"
-          />
-          <Text style={styles.swipeActionLabel}>{isRead ? 'Unread' : 'Read'}</Text>
-        </Pressable>
+        {canSwipeRead && (
+          <Pressable
+            onPress={() => {
+              closeSwipe();
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              onToggleRead?.(story);
+            }}
+            style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeRead }]}
+            accessibilityRole="button"
+            accessibilityLabel={isRead ? 'Mark unread' : 'Mark read'}
+          >
+            <Ionicons
+              name={isRead ? 'mail-unread-outline' : 'checkmark-done-outline'}
+              size={19}
+              color="#FFFFFF"
+            />
+            <Text style={styles.swipeActionLabel}>{isRead ? 'Unread' : 'Read'}</Text>
+          </Pressable>
+        )}
 
-        <Pressable
-          onPress={() => {
-            closeSwipe();
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            onDownloadArticle?.(story);
-          }}
-          style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeDownload }]}
-          accessibilityRole="button"
-          accessibilityLabel="Download article"
-        >
-          <Ionicons name="cloud-download-outline" size={19} color="#FFFFFF" />
-          <Text style={styles.swipeActionLabel}>Cache</Text>
-        </Pressable>
+        {canSwipeCache && (
+          <Pressable
+            onPress={() => {
+              closeSwipe();
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              onDownloadArticle?.(story);
+            }}
+            style={[styles.swipeActionRightBtn, { backgroundColor: theme.swipeDownload }]}
+            accessibilityRole="button"
+            accessibilityLabel={
+              story.article_status === 'failed' ? 'Retry article cache' : 'Download article'
+            }
+          >
+            <Ionicons
+              name={
+                story.article_status === 'failed' ? 'refresh-outline' : 'cloud-download-outline'
+              }
+              size={19}
+              color="#FFFFFF"
+            />
+            <Text style={styles.swipeActionLabel}>
+              {story.article_status === 'failed' ? 'Retry' : 'Cache'}
+            </Text>
+          </Pressable>
+        )}
       </View>
     </Animated.View>
   );
@@ -539,7 +564,7 @@ const styles = StyleSheet.create({
   swipeActionRightBtn: {
     justifyContent: 'center',
     alignItems: 'center',
-    width: RIGHT_ACTION_WIDTH / 2,
+    width: RIGHT_ACTION_BTN_WIDTH,
     height: '100%',
     paddingHorizontal: 6,
   },

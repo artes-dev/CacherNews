@@ -1346,6 +1346,16 @@ export default function SettingsScreen() {
             </View>
 
             <Pressable
+              onPress={() => useSyncStore.getState().setOnboardingOpen(true)}
+              style={[styles.linkRow, { borderBottomColor: theme.border, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12 }]}
+            >
+              <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600', flex: 1 }}>
+                Welcome Guide &amp; Dot Legend
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+            </Pressable>
+
+            <Pressable
               onPress={() => setLicensesModalOpen(true)}
               style={[styles.linkRow, { paddingTop: 12 }]}
             >

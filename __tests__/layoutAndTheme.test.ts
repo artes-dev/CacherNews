@@ -36,6 +36,7 @@ import {
   SETTINGS_META_KEY,
   useSettingsStore,
 } from '@/store/settingsStore';
+import { ONBOARDING_SEEN_META_KEY, useSyncStore } from '@/store/syncStore';
 import {
   ACCENT_PALETTES,
   resolveThemeId,
@@ -461,5 +462,20 @@ describe('SettingsStore Persistence & Sanitization (settingsStore.ts)', () => {
     expect(sanitized.typeScale).toBe(1.6);
     expect(sanitized.rollingDepth).toBe(100);
     expect(sanitized.autoIncludeFeeds).toEqual(['top']);
+  });
+
+  it('opens first-time onboarding modal on initial hydration and persists dismissal across restarts', async () => {
+    useSyncStore.setState({ isOnboardingOpen: false });
+    await useSyncStore.getState().hydrateSyncState(db);
+    expect(useSyncStore.getState().isOnboardingOpen).toBe(true);
+
+    await useSyncStore.getState().dismissOnboarding(db);
+    expect(useSyncStore.getState().isOnboardingOpen).toBe(false);
+    expect(await metaRepo.get(ONBOARDING_SEEN_META_KEY, db)).toBe('1');
+
+    // Re-hydrate from SQLite to simulate app restart
+    useSyncStore.setState({ isOnboardingOpen: false });
+    await useSyncStore.getState().hydrateSyncState(db);
+    expect(useSyncStore.getState().isOnboardingOpen).toBe(false);
   });
 });
