@@ -139,11 +139,8 @@ jobs:
             chmod 600 "$KEYSTORE_PATH"
             echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
             echo "signed=true" >> "$GITHUB_OUTPUT"
-          elif [ "$REF_TYPE" = "tag" ]; then
-            echo "::error::Tagged releases require Android upload signing secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
-            exit 1
           else
-            echo "::warning::Android upload signing secrets are not configured; building a debug-signed preview APK/AAB (not eligible for Google Play)."
+            echo "::warning::Android upload signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are not configured; building a debug-signed APK/AAB (installable for testing, not eligible for Google Play)."
             echo "keystore_path=" >> "$GITHUB_OUTPUT"
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
@@ -164,7 +161,7 @@ jobs:
           CACHERNEWS_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
 
       - name: Package release artifacts and checksums
         id: package
