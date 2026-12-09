@@ -89,7 +89,7 @@ jobs:
 
       - name: Download signed AAB from triggering release workflow
         if: steps.check_sa.outputs.configured == 'true' && github.event_name == 'workflow_run'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: android-release-aab
           run-id: ${{ github.event.workflow_run.id }}
@@ -112,29 +112,34 @@ jobs:
       # Fresh build path when manually dispatched without a release_tag
       - name: Checkout repository (fresh AAB build)
         if: steps.check_sa.outputs.configured == 'true' && github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js (fresh AAB build)
         if: steps.check_sa.outputs.configured == 'true' && github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '26'
           cache: npm
 
       - name: Setup Java 21
         if: steps.check_sa.outputs.configured == 'true'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK (fresh AAB build)
+      - name: Configure Android SDK and accept licenses (fresh AAB build)
         if: steps.check_sa.outputs.configured == 'true' && github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
-        uses: android-actions/setup-android@v3
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
       - name: Setup Gradle (fresh AAB build)
         if: steps.check_sa.outputs.configured == 'true' && github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Install dependencies and verify (fresh AAB build)
         if: steps.check_sa.outputs.configured == 'true' && github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
