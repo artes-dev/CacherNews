@@ -7,10 +7,11 @@ import {
 } from '../api/firebaseClient';
 import type { FirebaseItem } from '../api/types';
 import { getDb } from '../db/client';
-import { commentsRepo, metaRepo, storiesRepo } from '../db/repositories';
+import { articlesRepo, commentsRepo, metaRepo, storiesRepo, syncJobsRepo } from '../db/repositories';
 import type { CommentInput, DbExecutor, FeedType, StoryInput } from '../db/types';
-import { createConcurrencyPool } from '../utils/concurrencyPool';
+import { createConcurrencyPool, runWithConcurrency } from '../utils/concurrencyPool';
 import { extractDomain, normalizeUrl } from '../utils/urlNormalizer';
+import { extractAndStoreArticle } from './articleExtractor';
 import {
   isNetworkOnline,
   type RollingSyncOptions,
@@ -20,9 +21,24 @@ import {
 
 export const LAST_ROLLING_SYNC_META_KEY = 'last_rolling_sync_at';
 const ROLLING_CONCURRENCY = 6;
+const ROLLING_ARTICLE_CONCURRENCY = 3;
 const DB_BATCH_SIZE = 12;
 
 let inFlightRollingSync: Promise<RollingSyncResult> | null = null;
+let inFlightArticleCache: {
+  controller: AbortController;
+  promise: Promise<RollingArticleCacheResult>;
+} | null = null;
+
+export interface RollingArticleCacheResult {
+  skipped: boolean;
+  skipReason?: 'offline' | 'manual_offline' | 'wifi_required' | 'flight_active' | 'storage_cap';
+  attempted: number;
+  cached: number;
+  failed: number;
+  skippedCap: number;
+  durationMs: number;
+}
 
 interface FetchedThreadPayload {
   story: StoryInput;
@@ -305,6 +321,225 @@ async function executeRollingSync(
     errors,
     durationMs: Date.now() - startedAt,
   };
+}
+
+export function stopRollingArticleCache(): void {
+  if (inFlightArticleCache) {
+    inFlightArticleCache.controller.abort();
+  }
+}
+
+export async function runRollingArticleCache(
+  deps: SyncRuntimeDeps,
+  options: RollingSyncOptions = {}
+): Promise<RollingArticleCacheResult> {
+  if (inFlightArticleCache) {
+    return await inFlightArticleCache.promise;
+  }
+
+  const controller = new AbortController();
+  const startedAt = Date.now();
+
+  const runner = (async (): Promise<RollingArticleCacheResult> => {
+    const db = deps.db ?? getDb();
+    const settings = deps.getSettings();
+
+    if (settings.manualOfflineMode) {
+      return {
+        skipped: true,
+        skipReason: 'manual_offline',
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const net = await deps.getNetworkState();
+    if (!isNetworkOnline(net)) {
+      return {
+        skipped: true,
+        skipReason: 'offline',
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    if (options.isBackground && settings.bgWifiOnly && net.type !== 'wifi') {
+      return {
+        skipped: true,
+        skipReason: 'wifi_required',
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const activeFlight = await syncJobsRepo.getActiveOrLatestJob('flight', db);
+    if (activeFlight && activeFlight.status === 'running') {
+      return {
+        skipped: true,
+        skipReason: 'flight_active',
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const limit = options.limit ?? settings.rollingDepth ?? 100;
+    const rawFeeds =
+      options.feeds && options.feeds.length > 0
+        ? options.feeds
+        : settings.autoIncludeFeeds.length > 0
+          ? settings.autoIncludeFeeds
+          : (['top'] as FeedType[]);
+    const feeds = [...new Set<FeedType>(rawFeeds)];
+    const placeholders = feeds.map(() => '?').join(',');
+
+    // Select up to `limit` stories from active feeds whose linked articles are not yet cached
+    const candidates = await db.getAllAsync<{ id: number; url: string }>(
+      `SELECT s.id, s.url
+       FROM (
+         SELECT story_id, MIN(rank) AS best_rank
+         FROM feed_items
+         WHERE feed_type IN (${placeholders})
+         GROUP BY story_id
+         ORDER BY best_rank ASC
+         LIMIT ?
+       ) f
+       JOIN stories s ON s.id = f.story_id
+       LEFT JOIN articles a ON a.story_id = s.id
+       LEFT JOIN hidden_stories h ON h.story_id = s.id
+       WHERE s.url IS NOT NULL
+         AND TRIM(s.url) != ''
+         AND h.story_id IS NULL
+         AND (a.status IS NULL OR a.status = 'pending')
+       ORDER BY f.best_rank ASC`,
+      [...feeds, limit]
+    );
+
+    if (candidates.length === 0) {
+      return {
+        skipped: false,
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    const storageCapBytes = Math.max(20, settings.storageCapMb ?? 500) * 1024 * 1024;
+    let totalStoredBytes = (await articlesRepo.getStorageStats(db)).totalBytes;
+    if (totalStoredBytes >= storageCapBytes) {
+      return {
+        skipped: true,
+        skipReason: 'storage_cap',
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: candidates.length,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
+    let attempted = 0;
+    let cached = 0;
+    let failed = 0;
+    let skippedCap = 0;
+
+    await runWithConcurrency(
+      candidates,
+      async (candidate) => {
+        if (controller.signal.aborted) return;
+
+        const currentSettings = deps.getSettings();
+        if (currentSettings.manualOfflineMode) {
+          controller.abort();
+          return;
+        }
+        const currentNet = await deps.getNetworkState();
+        if (!isNetworkOnline(currentNet)) {
+          controller.abort();
+          return;
+        }
+
+        const flightNow = await syncJobsRepo.getActiveOrLatestJob('flight', db);
+        if (flightNow && flightNow.status === 'running') {
+          controller.abort();
+          return;
+        }
+
+        const capBytes = Math.max(20, currentSettings.storageCapMb ?? 500) * 1024 * 1024;
+        if (totalStoredBytes >= capBytes) {
+          skippedCap++;
+          return;
+        }
+
+        attempted++;
+        const timeoutMs = (currentSettings.requestTimeoutSec ?? 12) * 1000;
+        const itemController = new AbortController();
+        const onParentAbort = () => itemController.abort();
+        controller.signal.addEventListener('abort', onParentAbort, { once: true });
+        const deadline = setTimeout(() => itemController.abort(), timeoutMs + 5_000);
+
+        try {
+          const result = await extractAndStoreArticle(
+            candidate.id,
+            candidate.url,
+            {
+              articleMode: currentSettings.articleMode,
+              imageCaching: currentSettings.imageCaching,
+              perArticleMaxBytes: (currentSettings.perArticleMaxMb ?? 5) * 1024 * 1024,
+              timeoutMs,
+            },
+            deps.fileStorage,
+            itemController.signal,
+            db
+          );
+          if (result.status === 'cached') {
+            cached++;
+            totalStoredBytes += result.bytes_size;
+          } else {
+            failed++;
+          }
+        } catch {
+          failed++;
+        } finally {
+          clearTimeout(deadline);
+          controller.signal.removeEventListener('abort', onParentAbort);
+        }
+      },
+      {
+        concurrency: ROLLING_ARTICLE_CONCURRENCY,
+        signal: controller.signal,
+      }
+    ).catch(() => {});
+
+    return {
+      skipped: false,
+      attempted,
+      cached,
+      failed,
+      skippedCap,
+      durationMs: Date.now() - startedAt,
+    };
+  })().finally(() => {
+    if (inFlightArticleCache?.controller === controller) {
+      inFlightArticleCache = null;
+    }
+  });
+
+  inFlightArticleCache = { controller, promise: runner };
+  return await runner;
 }
 
 export async function runRollingSync(

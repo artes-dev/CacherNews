@@ -19,8 +19,10 @@ import {
   pauseFlightSync,
   resumeFlightSync,
   retryFailedFlightSync,
+  runRollingArticleCache,
   runRollingSync,
   startFlightSync,
+  stopRollingArticleCache,
   type NetworkSnapshot,
   type SyncRuntimeDeps,
   type SyncRuntimeSettings,
@@ -80,6 +82,7 @@ describe('Rolling Sync & Flight Sync Orchestrators', () => {
   });
 
   afterEach(async () => {
+    stopRollingArticleCache();
     await cancelFlightSync(undefined, db).catch(() => {});
     vi.unstubAllGlobals();
     await closeDb();
@@ -289,6 +292,74 @@ describe('Rolling Sync & Flight Sync Orchestrators', () => {
       expect(await storiesRepo.getStoryById(902, db)).not.toBeNull();
       expect(await storiesRepo.getStoryById(903, db)).not.toBeNull();
       expect(await storiesRepo.getStoryById(904, db)).not.toBeNull();
+    });
+
+    it('runRollingArticleCache automatically caches up to rollingDepth uncached articles and skips already cached/failed ones', async () => {
+      await storiesRepo.upsertStories(
+        [
+          {
+            id: 701,
+            title: 'Uncached Article',
+            url: 'https://example.com/a701',
+            author: 'alice',
+            time: 1000,
+          },
+          {
+            id: 702,
+            title: 'Already Cached Article',
+            url: 'https://example.com/a702',
+            author: 'bob',
+            time: 1000,
+          },
+          {
+            id: 703,
+            title: 'Ask HN Self Post',
+            url: null,
+            author: 'carol',
+            time: 1000,
+          },
+        ],
+        db
+      );
+      await storiesRepo.replaceFeedItems('top', [701, 702, 703], Date.now(), db);
+      await articlesRepo.upsertArticle(
+        {
+          story_id: 702,
+          url: 'https://example.com/a702',
+          status: 'cached',
+          plain_text: 'Already cached',
+          bytes_size: 1024,
+        },
+        db
+      );
+
+      const fetchedUrls: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL | Request) => {
+          const url = String(input);
+          fetchedUrls.push(url);
+          if (url === 'https://example.com/a701') {
+            return htmlResponse(
+              '<html><head><title>Article 701</title></head><body><article><h1>Article 701</h1><p>' +
+                'Offline content ready for reading in CacherNews. '.repeat(12) +
+                '</p></article></body></html>',
+              url
+            );
+          }
+          return new Response('Not found', { status: 404 });
+        })
+      );
+
+      const res = await runRollingArticleCache(makeDeps(), { limit: 100, feeds: ['top'] });
+      expect(res.skipped).toBe(false);
+      expect(res.attempted).toBe(1);
+      expect(res.cached).toBe(1);
+      expect(res.failed).toBe(0);
+      expect(fetchedUrls).toEqual(['https://example.com/a701']);
+
+      const cached701 = await articlesRepo.getArticleByStoryId(701, db);
+      expect(cached701?.status).toBe('cached');
     });
   });
 

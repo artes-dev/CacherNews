@@ -10,6 +10,7 @@ import type { DbExecutor, FeedType, SyncJobRecord } from '../db/types';
 import { AbortError, runWithConcurrency } from '../utils/concurrencyPool';
 import { extractDomain, normalizeUrl } from '../utils/urlNormalizer';
 import { extractAndStoreArticle } from './articleExtractor';
+import { stopRollingArticleCache } from './rollingSync';
 import {
   isNetworkOnline,
   type ExtractorOptions,
@@ -609,6 +610,7 @@ export async function startFlightSync(
   count: 100 | 200 | 500,
   feeds?: FeedType[]
 ): Promise<FlightSyncSummary> {
+  stopRollingArticleCache();
   if (activeRun) {
     const existing = await activeRun.promise;
     if (existing) return existing;
@@ -763,6 +765,7 @@ export async function resumeFlightSync(
   deps: SyncRuntimeDeps,
   jobId?: string
 ): Promise<FlightSyncSummary | null> {
+  stopRollingArticleCache();
   if (activeRun) {
     return await activeRun.promise;
   }
@@ -818,6 +821,7 @@ export async function retryFailedFlightSync(
   deps: SyncRuntimeDeps,
   jobId?: string
 ): Promise<FlightSyncSummary | null> {
+  stopRollingArticleCache();
   if (activeRun) {
     return await activeRun.promise;
   }

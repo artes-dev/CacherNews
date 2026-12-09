@@ -775,8 +775,8 @@ export function StoryDetailPane({
               style={[
                 styles.paneToggleBtn,
                 {
-                  backgroundColor: theme.surfaceSecondary,
-                  borderColor: theme.border,
+                  backgroundColor: masterCollapsed ? theme.accentSoft : theme.surfaceSecondary,
+                  borderColor: masterCollapsed ? theme.accent : theme.border,
                 },
               ]}
               accessibilityRole="button"
@@ -785,22 +785,20 @@ export function StoryDetailPane({
               }
             >
               <Ionicons
-                name={masterCollapsed ? 'chevron-forward' : 'chevron-back'}
-                size={16}
-                color={theme.textPrimary}
+                name={masterCollapsed ? 'list-outline' : 'expand-outline'}
+                size={15}
+                color={masterCollapsed ? theme.accent : theme.textPrimary}
               />
-              {masterCollapsed && (
-                <Text
-                  style={{
-                    color: theme.textPrimary,
-                    fontSize: 12,
-                    fontWeight: '700',
-                    marginLeft: 3,
-                  }}
-                >
-                  Stories
-                </Text>
-              )}
+              <Text
+                style={{
+                  color: masterCollapsed ? theme.accent : theme.textPrimary,
+                  fontSize: 12,
+                  fontWeight: '700',
+                  marginLeft: 4,
+                }}
+              >
+                {masterCollapsed ? 'Stories' : 'Full'}
+              </Text>
             </Pressable>
           ) : null}
 

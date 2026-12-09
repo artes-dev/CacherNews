@@ -127,7 +127,9 @@ export function StoryCard({
   const verticalPad =
     listDensity === 'compact' ? 8 : listDensity === 'spacious' ? 16 : 12;
 
-  const handlePressCacheBadge = () => {
+  const isSelfPost = !story.url;
+
+  const handlePressCacheDot = () => {
     if (story.article_status === 'failed') {
       Alert.alert(
         'Article Cache Failed',
@@ -139,48 +141,71 @@ export function StoryCard({
             ]
           : [{ text: 'OK' }]
       );
+      return;
+    }
+
+    if (story.article_status === 'cached' || (isSelfPost && story.comments_cached === 1)) {
+      Alert.alert(
+        'Cached Offline',
+        isSelfPost
+          ? 'This discussion and its comments are cached for offline reading.'
+          : 'This article and its comments are cached for offline reading.'
+      );
+      return;
+    }
+
+    if (story.comments_cached === 1) {
+      Alert.alert(
+        'Comments Cached Only',
+        'Comments are saved offline, and the linked article is not cached yet.',
+        onDownloadArticle
+          ? [
+              { text: 'Close', style: 'cancel' },
+              { text: 'Cache Article Now', onPress: () => onDownloadArticle(story) },
+            ]
+          : [{ text: 'OK' }]
+      );
     }
   };
 
   const renderCacheIndicator = () => {
     if (!showCacheIcons) return null;
 
-    if (story.article_status === 'cached') {
-      return (
+    let dotColor = `${theme.textMuted}66`;
+    let label = 'Not cached offline yet';
+
+    if (story.article_status === 'cached' || (isSelfPost && story.comments_cached === 1)) {
+      dotColor = theme.statusOnline;
+      label = isSelfPost
+        ? 'Discussion cached offline'
+        : 'Comments and article cached offline';
+    } else if (story.article_status === 'failed') {
+      dotColor = theme.danger;
+      label = 'Article download failed';
+    } else if (story.comments_cached === 1) {
+      dotColor = theme.statusWarning;
+      label = 'Comments cached offline, article not yet cached';
+    }
+
+    return (
+      <Pressable
+        onPress={handlePressCacheDot}
+        hitSlop={8}
+        style={styles.cacheDotHit}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
         <View
-          style={[styles.cacheBadge, { backgroundColor: `${theme.statusOnline}1A` }]}
-          accessibilityLabel="Comments and article cached offline"
-        >
-          <Ionicons name="checkmark-circle" size={14} color={theme.statusOnline} />
-        </View>
-      );
-    }
-
-    if (story.article_status === 'failed') {
-      return (
-        <Pressable
-          onPress={handlePressCacheBadge}
-          hitSlop={8}
-          style={[styles.cacheBadge, { backgroundColor: theme.dangerSoft }]}
-          accessibilityLabel="Article download failed"
-        >
-          <Ionicons name="warning" size={14} color={theme.danger} />
-        </Pressable>
-      );
-    }
-
-    if (story.comments_cached === 1) {
-      return (
-        <View
-          style={[styles.cacheBadge, { backgroundColor: theme.surfaceSecondary }]}
-          accessibilityLabel="Comments cached offline"
-        >
-          <Ionicons name="chatbubble-ellipses" size={13} color={theme.statusWarning} />
-        </View>
-      );
-    }
-
-    return null;
+          style={[
+            styles.cacheDot,
+            {
+              backgroundColor: dotColor,
+              borderColor: `${dotColor}44`,
+            },
+          ]}
+        />
+      </Pressable>
+    );
   };
 
   const renderLeftActions = () => (
@@ -326,6 +351,8 @@ export function StoryCard({
             </View>
 
             <View style={styles.pillsRow}>
+              {renderCacheIndicator()}
+
               {showDomainBadges && story.domain && (
                 <View
                   style={[
@@ -345,8 +372,6 @@ export function StoryCard({
                   </Text>
                 </View>
               )}
-
-              {renderCacheIndicator()}
 
               {story.article_status === 'cached' && story.article_read_time != null && (
                 <Text style={{ color: theme.textMuted, fontSize: type.sizes.xs }}>
@@ -472,12 +497,17 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     maxWidth: 180,
   },
-  cacheBadge: {
-    borderRadius: 6,
-    paddingHorizontal: 5,
+  cacheDotHit: {
     paddingVertical: 2,
+    paddingHorizontal: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  cacheDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    borderWidth: 1.5,
   },
   metaRow: {
     flexDirection: 'row',

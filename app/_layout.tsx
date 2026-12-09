@@ -16,7 +16,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, useSyncStore } from '@/store/syncStore';
 import { registerBackgroundSyncTask } from '@/sync/backgroundTask';
 import { flushOutbox } from '@/sync/outboxFlusher';
-import { runRollingSync } from '@/sync/rollingSync';
+import { runRollingArticleCache, runRollingSync } from '@/sync/rollingSync';
 import { isEffectivelyOnline } from '@/sync/types';
 
 export default function RootLayout() {
@@ -83,7 +83,13 @@ export default function RootLayout() {
       prevNetTypeRef.current = net.type;
       if (online) {
         void flushOutbox(deps).catch(() => {});
-        void runRollingSync(deps).catch(() => {});
+        void runRollingSync(deps)
+          .then((res) => {
+            if (!res.skipped) {
+              void runRollingArticleCache(deps).catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
     };
 
@@ -112,6 +118,9 @@ export default function RootLayout() {
       if (becameOnline || switchedToWifi) {
         const deps = buildSyncRuntimeDeps();
         void flushOutbox(deps).catch(() => {});
+        if (becameOnline) {
+          void runRollingArticleCache(deps).catch(() => {});
+        }
       }
     };
 

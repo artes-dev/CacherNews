@@ -31,7 +31,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, getSharedFileStorage, useSyncStore } from '@/store/syncStore';
 import { extractAndStoreArticle } from '@/sync/articleExtractor';
 import { queueVote } from '@/sync/outboxFlusher';
-import { runRollingSync } from '@/sync/rollingSync';
+import { runRollingArticleCache, runRollingSync } from '@/sync/rollingSync';
 import { StoryDetailPane } from './item/[id]';
 
 const FEED_TABS: ReadonlyArray<{ id: NavigationFeed; label: string }> = [
@@ -140,7 +140,14 @@ export default function FeedScreen() {
     let cancelled = false;
     void storiesRepo.getFeedStories(activeFeed, { limit: 1 }).then((rows) => {
       if (!cancelled && rows.length === 0) {
-        void runRollingSync(buildSyncRuntimeDeps(), { feeds: [activeFeed] }).catch(() => {});
+        const deps = buildSyncRuntimeDeps();
+        void runRollingSync(deps, { feeds: [activeFeed] })
+          .then((res) => {
+            if (!res.skipped) {
+              void runRollingArticleCache(deps, { feeds: [activeFeed] }).catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
     });
     return () => {
@@ -158,7 +165,11 @@ export default function FeedScreen() {
     setRefreshing(true);
     try {
       const feedsToSync = isStandardFeed(activeFeed) ? [activeFeed] : undefined;
-      await runRollingSync(buildSyncRuntimeDeps(), { feeds: feedsToSync, force: true });
+      const deps = buildSyncRuntimeDeps();
+      const res = await runRollingSync(deps, { feeds: feedsToSync, force: true });
+      if (!res.skipped) {
+        void runRollingArticleCache(deps, { feeds: feedsToSync }).catch(() => {});
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Refresh failed');
     } finally {
