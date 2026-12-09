@@ -163,7 +163,14 @@ export default function FeedScreen() {
         return;
       }
 
-      if (tapMode === 'smart_split' && layout.canSideBySide && story.url) {
+      const detailPaneWidth = layout.isDualPane ? layout.detailWidth : layout.width;
+      const canSplitDetail = layout.canSideBySide && detailPaneWidth >= 600;
+      if (
+        tapMode === 'smart_split' &&
+        canSplitDetail &&
+        story.url &&
+        story.article_status === 'cached'
+      ) {
         setActiveDetailTab('split');
         if (!layout.isDualPane) {
           router.push({ pathname: '/item/[id]', params: { id: String(story.id) } });

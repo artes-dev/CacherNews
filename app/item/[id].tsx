@@ -506,15 +506,19 @@ export function StoryDetailPane({
     [router]
   );
 
+  const paneWidth = embedded ? layout.detailWidth : layout.width;
+  const isNarrowHeader = paneWidth > 0 && paneWidth < 360;
+  const canSplitInPane = layout.canSideBySide && paneWidth >= 600;
+
   const hasUrl = Boolean(story?.url);
   const resolvedTab: DetailTab = (() => {
     if (!hasUrl) return 'comments';
-    if (activeDetailTab === 'split' && !layout.canSideBySide) return 'comments';
+    if (activeDetailTab === 'split' && !canSplitInPane) return 'comments';
     return activeDetailTab;
   })();
 
   const availableTabs: Array<{ id: DetailTab; label: string }> = hasUrl
-    ? layout.canSideBySide
+    ? canSplitInPane
       ? [
           { id: 'comments', label: 'Comments' },
           { id: 'article', label: 'Article' },
@@ -731,9 +735,6 @@ export function StoryDetailPane({
     );
   };
 
-  const paneWidth = embedded ? layout.detailWidth : layout.width;
-  const isNarrowHeader = paneWidth > 0 && paneWidth < 360;
-
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: theme.canvas }]}
@@ -874,6 +875,7 @@ export function StoryDetailPane({
       ) : resolvedTab === 'article' ? (
         <ReaderView
           storyId={story.id}
+          downloading={downloadingArticle}
           onSwitchToComments={() => setActiveDetailTab('comments')}
           onOpenCachedStory={openCachedStory}
           onOpenCachedArticle={openCachedArticle}
@@ -881,7 +883,7 @@ export function StoryDetailPane({
             void handleDownloadArticle(id);
           }}
         />
-      ) : resolvedTab === 'split' && layout.canSideBySide ? (
+      ) : resolvedTab === 'split' && canSplitInPane ? (
         <View style={styles.splitContainer}>
           <View style={[styles.splitHalf, { borderRightColor: theme.border, borderRightWidth: StyleSheet.hairlineWidth }]}>
             <CommentTree
@@ -910,7 +912,7 @@ export function StoryDetailPane({
           <View style={styles.splitHalf}>
             <ReaderView
               storyId={story.id}
-              onSwitchToComments={() => setActiveDetailTab('comments')}
+              downloading={downloadingArticle}
               onOpenCachedStory={openCachedStory}
               onOpenCachedArticle={openCachedArticle}
               onDownloadArticle={(id) => {

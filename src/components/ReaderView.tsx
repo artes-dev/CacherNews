@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -168,6 +168,7 @@ export function buildOfflineReaderHtml(
 
 export interface ReaderViewProps {
   storyId: number;
+  downloading?: boolean;
   fileStorage?: FileStorageAdapter;
   onSwitchToComments?: () => void;
   onOpenCachedStory?: (storyId: number) => void;
@@ -177,6 +178,7 @@ export interface ReaderViewProps {
 
 export function ReaderView({
   storyId,
+  downloading = false,
   fileStorage = getSharedFileStorage(),
   onSwitchToComments,
   onOpenCachedStory,
@@ -188,21 +190,27 @@ export function ReaderView({
   const { isEffectivelyOnline } = useNetworkStatus();
 
   const [article, setArticle] = useState<ArticleRecord | null>(null);
+  const [loadedStoryId, setLoadedStoryId] = useState<number | null>(null);
   const [rawMode, setRawMode] = useState(false);
   const [htmlContent, setHtmlContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [aaOpen, setAaOpen] = useState(false);
+  const autoFetchedStoryIdRef = useRef<number | null>(null);
+  const loadRequestIdRef = useRef(0);
 
   const loadArticle = useCallback(async () => {
+    const reqId = ++loadRequestIdRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const record = await articlesRepo.getArticleByStoryId(storyId);
+      if (loadRequestIdRef.current !== reqId) return;
       setArticle(record);
 
       if (!record || record.status !== 'cached') {
         setHtmlContent(null);
+        setLoadedStoryId(storyId);
         setLoading(false);
         return;
       }
@@ -215,23 +223,48 @@ export function ReaderView({
       if (!targetPath) {
         setHtmlContent(null);
         setLoadError('Cached article file path is missing');
+        setLoadedStoryId(storyId);
         setLoading(false);
         return;
       }
 
       const text = await fileStorage.readText(targetPath);
+      if (loadRequestIdRef.current !== reqId) return;
       setHtmlContent(text);
+      setLoadedStoryId(storyId);
     } catch (err) {
+      if (loadRequestIdRef.current !== reqId) return;
       setHtmlContent(null);
       setLoadError(err instanceof Error ? err.message : 'Failed to load offline article');
+      setLoadedStoryId(storyId);
     } finally {
-      setLoading(false);
+      if (loadRequestIdRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [storyId, rawMode, fileStorage]);
 
   useEffect(() => {
     void loadArticle();
   }, [loadArticle]);
+
+  // Automatically fetch and cache uncached articles on demand when online
+  useEffect(() => {
+    if (
+      loading ||
+      downloading ||
+      loadedStoryId !== storyId ||
+      !isEffectivelyOnline ||
+      !onDownloadArticle
+    ) {
+      return;
+    }
+    if (article && article.status !== 'pending') return;
+    if (autoFetchedStoryIdRef.current === storyId) return;
+
+    autoFetchedStoryIdRef.current = storyId;
+    onDownloadArticle(storyId);
+  }, [loading, downloading, loadedStoryId, isEffectivelyOnline, onDownloadArticle, article, storyId]);
 
   useDbSubscription(
     ['articles'],
@@ -388,11 +421,11 @@ export function ReaderView({
         )}
       </View>
 
-      {loading ? (
+      {loading || loadedStoryId !== storyId || (downloading && !wrappedHtml) ? (
         <View style={styles.centered}>
           <ActivityIndicator size="small" color={theme.accent} />
-          <Text style={{ color: theme.textSecondary, fontSize: type.sizes.meta, marginTop: 10 }}>
-            Loading offline article...
+          <Text style={{ color: theme.textSecondary, fontSize: type.sizes.meta, marginTop: 10, textAlign: 'center' }}>
+            {downloading ? 'Fetching & caching article...' : 'Loading offline article...'}
           </Text>
         </View>
       ) : wrappedHtml ? (

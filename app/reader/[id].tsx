@@ -31,6 +31,7 @@ export default function ReaderScreen() {
   const setActiveDetailTab = useNavigationStore((s) => s.setActiveDetailTab);
 
   const [story, setStory] = useState<StoryWithStatus | null>(null);
+  const [downloadingArticle, setDownloadingArticle] = useState(false);
 
   const loadStory = useCallback(async () => {
     if (!Number.isFinite(storyId) || storyId <= 0) return;
@@ -68,22 +69,26 @@ export default function ReaderScreen() {
         showToast('Go online to download article');
         return;
       }
-      showToast('Downloading article...');
-      const res = await extractAndStoreArticle(
-        targetId,
-        target.url,
-        {
-          articleMode: settings.articleMode,
-          imageCaching: settings.imageCaching,
-          perArticleMaxBytes: settings.perArticleMaxMb * 1024 * 1024,
-          timeoutMs: settings.requestTimeoutSec * 1000,
-        },
-        getSharedFileStorage()
-      );
-      if (res.status === 'cached') {
-        showToast('Article cached offline');
-      } else {
-        showToast(res.error_message ?? 'Article download failed');
+      setDownloadingArticle(true);
+      try {
+        const res = await extractAndStoreArticle(
+          targetId,
+          target.url,
+          {
+            articleMode: settings.articleMode,
+            imageCaching: settings.imageCaching,
+            perArticleMaxBytes: settings.perArticleMaxMb * 1024 * 1024,
+            timeoutMs: settings.requestTimeoutSec * 1000,
+          },
+          getSharedFileStorage()
+        );
+        if (res.status === 'cached') {
+          showToast('Article cached offline');
+        } else {
+          showToast(res.error_message ?? 'Article download failed');
+        }
+      } finally {
+        setDownloadingArticle(false);
       }
     },
     [story, isEffectivelyOnline, settings, showToast]
@@ -140,6 +145,7 @@ export default function ReaderScreen() {
 
       <ReaderView
         storyId={storyId}
+        downloading={downloadingArticle}
         onSwitchToComments={() => {
           setActiveDetailTab('comments');
           router.push({ pathname: '/item/[id]', params: { id: String(storyId) } });
