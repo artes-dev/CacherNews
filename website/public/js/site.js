@@ -20,61 +20,7 @@
     });
   });
 
-  // 2. Interactive Top-Bar Status Dot & Connection Sheet Demo
-  var statusBtn = document.getElementById("status-trigger");
-  var statusPopover = document.getElementById("status-popover");
-  var statusClose = document.getElementById("popover-close");
-  var offlineSwitch = document.getElementById("offline-switch");
-  var statusLabel = document.getElementById("status-label");
-  var popoverTitle = document.getElementById("popover-title");
-  var popoverSub = document.getElementById("popover-sub");
-
-  function setOfflineDemo(isOffline) {
-    document.body.classList.toggle("is-offline", isOffline);
-    if (offlineSwitch) offlineSwitch.setAttribute("aria-checked", isOffline ? "true" : "false");
-    if (statusLabel) statusLabel.textContent = isOffline ? "Offline" : "Online";
-    if (popoverTitle) popoverTitle.textContent = isOffline ? "Manual Offline Mode" : "Online via Wi-Fi";
-    if (popoverSub) {
-      popoverSub.textContent = isOffline
-        ? "Serving cached offline content · Queuing actions"
-        : "Live WebView & automatic background caching";
-    }
-  }
-
-  function closePopover() {
-    if (!statusPopover || !statusBtn) return;
-    statusPopover.hidden = true;
-    statusBtn.setAttribute("aria-expanded", "false");
-  }
-
-  if (statusBtn && statusPopover) {
-    statusBtn.addEventListener("click", function (e) {
-      e.stopPropagation();
-      var open = !statusPopover.hidden;
-      statusPopover.hidden = open;
-      statusBtn.setAttribute("aria-expanded", open ? "false" : "true");
-    });
-    statusPopover.addEventListener("click", function (e) {
-      e.stopPropagation();
-    });
-    document.addEventListener("click", closePopover);
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") closePopover();
-    });
-  }
-
-  if (statusClose) {
-    statusClose.addEventListener("click", closePopover);
-  }
-
-  if (offlineSwitch) {
-    offlineSwitch.addEventListener("click", function () {
-      var next = offlineSwitch.getAttribute("aria-checked") !== "true";
-      setOfflineDemo(next);
-    });
-  }
-
-  // 3. Interactive Screen Explorer
+  // 2. Interactive Screen Explorer
   var tabs = Array.prototype.slice.call(document.querySelectorAll("[data-screen-src]"));
   var previewImg = document.getElementById("explorer-img");
   var previewCaption = document.getElementById("explorer-caption");
