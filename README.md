@@ -10,11 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://play.google.com/store/apps/details?id=com.cachernews.app"><strong>Get it on Google Play</strong></a> ·
   <a href="https://github.com/artes-dev/CacherNews/releases">Releases (v1.1.0)</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-cachernews">Features</a> ·
-  <a href="#technical-reference">Technical Reference</a>
 </p>
 
 ---
@@ -109,67 +107,6 @@ Browse live websites when connected, read clean offline articles with cached ima
 CacherNews runs **no backend servers**, **no ads**, and **no tracking or analytics**. It communicates directly from your phone to public Hacker News APIs (Algolia HN API &amp; Firebase HN API), `news.ycombinator.com` (only if you sign in, vote, or reply), and the external article URLs you choose to cache offline. Your HN session is stored locally on-device using Android Keystore-backed `expo-secure-store` with cloud backup disabled.
 
 ---
-
----
-
-# Technical Reference
-
-> Everything below is for Android / React Native engineers, contributors, and reviewers.
-
-## Architecture Overview
-
-CacherNews is built with **TypeScript (`strict: true`)**, **Expo SDK 58**, **Expo Router (typed routes)**, **SQLite (WAL + FTS5)**, and **Zustand**.
-
-```text
-BOOT GATE (app/_layout.tsx)
-  initDb() -> PRAGMAs (WAL, FK, busy_timeout) -> runMigrations() -> runCrashRecovery()
-    -> hydrate settingsStore / sessionStore / navigationStore / syncStore
-    -> render UI strictly from local SQLite (zero-crash cold start in Airplane Mode)
-
-DATA & SYNC LAYER (src/)
-  ┌────────────────────────┐      ┌──────────────────────────────────────────────┐
-  │ Algolia HN API (fast)  │─────▶│ rollingSync.ts  (threads + auto articles)    │
-  │ Firebase HN API (fb)   │─────▶│ flightSync.ts   (2-phase durable job engine) │
-  └────────────────────────┘      │ articleExtractor.ts (htmlparser2 + domutils) │
-                                  └──────────────────────┬───────────────────────┘
-                                                         ▼
-                                  ┌──────────────────────────────────────────────┐
-                                  │ SQLite WAL + 3x FTS5 (porter unicode61)      │
-                                  │   expo-sqlite (Android) | node:sqlite (test) │
-                                  │   eventBus -> useDbSubscription() -> UI      │
-                                  └──────────────────────┬───────────────────────┘
-                                                         ▲
-  ┌────────────────────────┐      ┌──────────────────────┴───────────────────────┐
-  │ news.ycombinator.com   │◀─────│ outboxFlusher.ts (FIFO, NetInfo reconnect,   │
-  │ (hmac/auth scrape)     │      │   exponential backoff, temp-ID reconcile)    │
-  └────────────────────────┘      └──────────────────────────────────────────────┘
-```
-
-### Core Engineering Highlights
-
-- **Strict Sequential Boot &amp; Crash Recovery (`src/db/migrations.ts`, `app/_layout.tsx`):**
-  - Startup PRAGMAs: `journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `temp_store = MEMORY`, `busy_timeout = 5000`.
-  - `runCrashRecovery()` resets any interrupted `sync_jobs` (`running` → `paused`) and `outbox_queue` rows (`processing` → `pending`) inside a transaction on launch so killed background jobs resume cleanly.
-- **Relational + FTS5 Schema (`CURRENT_SCHEMA_VERSION = 1`):**
-  - **12 tables:** `kv_meta`, `stories`, `feed_items`, `comments`, `articles`, `bookmarks`, `hidden_stories`, `users`, `outbox_queue`, `sync_jobs`, `sync_job_items`, `sync_logs`.
-  - **3 FTS5 virtual tables** (`tokenize = 'porter unicode61'`): `fts_stories` (`title`, `domain`, `author`, `text`), `fts_comments` (`story_id UNINDEXED`, `author`, `plain_text`), `fts_articles` (`title`, `url`, `plain_text`).
-  - Dual `DbExecutor` adapter (`expo-sqlite` on Android, built-in `node:sqlite` in Vitest) lets the full database, migration, FTS5, sync, and outbox suites run natively in Node without an emulator.
-- **Automatic Rolling Cache (`src/sync/rollingSync.ts`):**
-  - Keeps `50` / `100` / `200` threads (default `100`) and linked articles fresh via Algolia primary fetch with automatic Firebase tree fallback, `last_synced_descendants` delta skipping, bounded concurrency (`6`), batched DB writes (`12`), and unbookmarked cache pruning.
-- **Two-Phase Flight Sync &amp; Article Extractor (`src/sync/flightSync.ts`, `src/sync/articleExtractor.ts`):**
-  - **Phase 1:** Fetches story metadata and complete nested comment trees (`100` | `200` | `500`), persisting per-item state in `sync_job_items`.
-  - **Phase 2:** Downloads linked external webpages with bounded concurrency (`6`), per-item abort/deadline controller (`runWithItemDeadline`), streaming byte-cap enforcement, storage cap enforcement, optional local image caching, and specialized extractors for GitHub repository `README.md`, ArXiv abstracts, PDFs, and YouTube metadata.
-  - Readability-style HTML extraction via `htmlparser2` + `domutils`, stripping boilerplate tags/classes and enforcing a strict `SAFE_URI_ALLOWLIST` (`https:`, `http:`, `mailto:`, `file:`, `#`, `/`, `data:image/`).
-- **Online WebView + Offline Reader (`src/components/ReaderView.tsx`):**
-  - Renders live websites directly in `react-native-webview` when online while auto-caching articles in the background; seamlessly serves extracted **Reader** view (with locally cached images and typography scaling) or **Raw HTML** when offline.
-- **Optimistic Outbox Queue (`src/sync/outboxFlusher.ts`):**
-  - Enqueues offline upvotes and replies into `outbox_queue` and applies optimistic local state immediately (using monotonic negative temporary comment IDs `-Date.now()`).
-  - Flushes FIFO on `NetInfo` reconnect (respecting `outboxWifiOnly` and `manualOfflineMode`), scraping fresh `hmac`/`auth` tokens from HN before posting, reconciling temporary negative IDs to server IDs, and retrying transient failures with capped exponential backoff (`min(300_000 ms, 2^attempts * 5000 ms)`, `MAX_OUTBOX_ATTEMPTS = 5`).
-- **Foldable &amp; Adaptive Layout (`src/hooks/useFoldableLayout.ts`, `src/components/SplitLayout.tsx`, `plugins/withFoldableAndroid.ts`):**
-  - `< 600dp`: Compact stack navigation.
-  - `>= 600dp`: Dual-pane master-detail (`35/65`, `40/60`, `45/55`) with a collapsible **Full / Stories** left-pane toggle and centered `24dp` crease-safe gutter when `expo-hinge` detects an active hinge.
-  - `>= 840dp`: Optional Side-by-Side Article + Comments view.
-  - `withFoldableAndroid.ts` configures `android:resizeableActivity="true"` and `android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"` so fold/unfold preserves selected story, scroll position, and `draftComments`.
 
 ---
 
