@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useTypography } from '@/hooks/useTypography';
 import { useSyncStore } from '@/store/syncStore';
@@ -39,9 +39,12 @@ export function OnboardingModal() {
           >
             {/* Header */}
             <View style={styles.headerRow}>
-              <View style={[styles.brandBadge, { backgroundColor: theme.accent }]}>
-                <Text style={{ color: theme.accentText, fontWeight: '900', fontSize: 16 }}>Y</Text>
-              </View>
+              <Image
+                source={require('../../assets/brand-logo.png')}
+                style={styles.brandBadge}
+                resizeMode="cover"
+                accessibilityIgnoresInvertColors
+              />
               <View style={{ flex: 1 }}>
                 <Text
                   style={{
@@ -292,8 +295,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
+    overflow: 'hidden',
   },
   sectionBox: {
     marginTop: 14,

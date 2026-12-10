@@ -11,11 +11,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: 'cachernews',
   scheme: 'cachernews',
   version: appVersion,
+  icon: './assets/icon.png',
   orientation: 'default',
   userInterfaceStyle: 'light',
   android: {
     package: 'com.cachernews.app',
     versionCode: androidVersionCode,
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#FD5B01',
+    },
     softwareKeyboardLayoutMode: 'resize',
     permissions: [
       'android.permission.INTERNET',

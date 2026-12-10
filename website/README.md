@@ -15,7 +15,7 @@ Zero build step, zero runtime dependencies, zero cookies, zero analytics, and ze
 | `public/css/site.css` | Stylesheet matching CacherNews Light, Sepia, Dark, and OLED Black tokens |
 | `public/js/site.js` | Vanilla JS for theme preview, Screen Explorer, and scroll reveals |
 | `public/assets/fonts/` | Self-hosted Fira Sans WOFF2 weights (SIL OFL 1.1) |
-| `public/assets/img/` | Original vector logo (`logo.svg`), favicons, 512px icon, `1200×630` Open Graph card (`og.jpg` / `og.png`), and WebP `v1.1.0` screenshots |
+| `public/assets/img/` | Brand logo (`logo.png`), favicons, 512px icon, `1200×630` Open Graph card (`og.jpg` / `og.png`), and WebP `v1.1.0` screenshots |
 | `public/_headers` | Strict security headers (`CSP: default-src 'self'`, HSTS) and cache policies |
 | `cloudflare.config.ts` | Cloudflare Workers Static Assets config (`cachernews-site`, custom domains) |
 

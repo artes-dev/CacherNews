@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   BackHandler,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -415,9 +416,12 @@ export default function FeedScreen() {
         ]}
       >
         <View style={[styles.brandRow, isNarrowMaster ? { gap: 6 } : null]}>
-          <View style={[styles.brandBadge, { backgroundColor: theme.accent }]}>
-            <Text style={{ color: theme.accentText, fontWeight: '900', fontSize: 13 }}>Y</Text>
-          </View>
+          <Image
+            source={require('../assets/brand-logo.png')}
+            style={styles.brandBadge}
+            resizeMode="cover"
+            accessibilityIgnoresInvertColors
+          />
           <Text
             numberOfLines={1}
             ellipsizeMode="tail"
@@ -687,9 +691,8 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
     flexShrink: 0,
+    overflow: 'hidden',
   },
   headerActions: {
     flexDirection: 'row',

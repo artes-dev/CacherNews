@@ -127,6 +127,7 @@ CacherNews/
 │   ├── search.tsx                    # SQLite FTS5 offline search + Algolia online search
 │   ├── user/[id].tsx                 # Cached HN user profile & submissions
 │   └── settings.tsx                  # 7-category Settings panel (two-pane on >=600dp)
+├── assets/                           # App launcher icon (icon.png), Android adaptive-icon.png, and in-app brand-logo.png
 ├── plugins/
 │   ├── withAndroidReleaseSigning.ts  # Expo config plugin wiring release upload keystore signing
 │   └── withFoldableAndroid.ts        # Expo config plugin setting resizeableActivity & configChanges
