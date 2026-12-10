@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — CacherNews</title>
+  <meta name="description" content="How CacherNews handles data on Android and on cachernews.app. Zero publisher servers, zero ads, zero analytics, and local-only SQLite caching.">
+  <link rel="canonical" href="https://cachernews.app/privacy">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/favicon.png" sizes="64x64">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="theme-color" content="#FF6600">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CacherNews">
+  <meta property="og:url" content="https://cachernews.app/privacy">
+  <meta property="og:title" content="Privacy Policy — CacherNews">
+  <meta property="og:description" content="Zero publisher servers, zero ads, zero analytics, and local-only SQLite caching.">
+  <meta property="og:image" content="https://cachernews.app/assets/img/og.jpg?v=1">
+
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="CacherNews home">
+        <span class="brand-mark" aria-hidden="true">Y</span>
+        <span>CacherNews</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="/#screens">Screens</a>
+        <a href="/#foldables">Foldables</a>
+        <a href="/#features">Features</a>
+        <a href="/#architecture">Open Source</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="theme-switcher" role="group" aria-label="Preview CacherNews reading theme">
+          <button type="button" class="theme-btn" data-set-theme="light" aria-pressed="true">Light</button>
+          <button type="button" class="theme-btn" data-set-theme="sepia" aria-pressed="false">Sepia</button>
+          <button type="button" class="theme-btn" data-set-theme="dark" aria-pressed="false">Dark</button>
+          <button type="button" class="theme-btn" data-set-theme="oled" aria-pressed="false">OLED</button>
+        </div>
+        <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">Get App</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="prose-hero">
+      <div class="container-narrow">
+        <p class="section-kicker">Privacy Policy</p>
+        <h1>Plain English. Zero tracking.</h1>
+        <p>Last updated: December 10, 2026 &middot; Publisher: <strong>Artes Development LLC</strong></p>
+      </div>
+    </section>
+
+    <article class="prose">
+      <div class="container-narrow">
+        <div class="callout-box">
+          <p><strong>The short version:</strong> CacherNews runs no backend servers, collects no personal data, shows no ads, and includes no analytics or crash-reporting trackers. Everything the app saves stays on your Android device.</p>
+        </div>
+
+        <h2>1. Who publishes CacherNews</h2>
+        <p>CacherNews (<span class="mono">com.cachernews.app</span>) is an open-source Android reader for Hacker News published by <strong>Artes Development LLC</strong>. You can inspect the complete source code at <a href="https://github.com/artes-dev/CacherNews" rel="noopener">github.com/artes-dev/CacherNews</a>.</p>
+
+        <h2>2. Data we collect</h2>
+        <p><strong>None.</strong> Artes Development LLC operates no user accounts, no telemetry endpoints, no ad networks, and no proxy servers for CacherNews. We never receive your Hacker News credentials, browsing history, bookmarks, search queries, votes, or comments.</p>
+
+        <h2>3. Direct connections your device makes</h2>
+        <p>When your device is online and Manual Offline Mode is off, CacherNews communicates directly from your phone to the services required to fetch Hacker News content:</p>
+
+        <table class="prose-table">
+          <thead>
+            <tr>
+              <th>Destination</th>
+              <th>When contacted</th>
+              <th>What is sent</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Algolia HN API</strong><br><span class="mono">hn.algolia.com</span></td>
+              <td>Rolling sync, Flight Sync, and optional online search</td>
+              <td>Story IDs and search queries you explicitly run in online mode</td>
+            </tr>
+            <tr>
+              <td><strong>Firebase HN API</strong><br><span class="mono">hacker-news.firebaseio.com</span></td>
+              <td>Fetching feed lists and fallback thread syncing</td>
+              <td>Public feed names and item IDs</td>
+            </tr>
+            <tr>
+              <td><strong>Hacker News</strong><br><span class="mono">news.ycombinator.com</span></td>
+              <td>Only if you optionally sign in, upvote, or submit a reply</td>
+              <td>Your HN login credentials/session cookie and the vote or comment you submit, directly to Hacker News</td>
+            </tr>
+            <tr>
+              <td><strong>Linked Article Websites</strong></td>
+              <td>When viewing a live page in WebView or caching articles for offline reading</td>
+              <td>Standard HTTP requests to the external URL linked by a Hacker News story (and, if image caching is enabled, its images)</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p>Each third-party site or API above operates under its own privacy policy. You can block all network requests at any time by turning on <strong>Manual Offline Mode</strong> from the top-bar Status Dot or Settings.</p>
+
+        <h2>4. What is stored locally on your device</h2>
+        <ul>
+          <li><strong>Local SQLite database &amp; files:</strong> Cached stories, comment trees, extracted offline articles, optional cached images, bookmarks, reading preferences, search indexes (FTS5), and queued offline outbox actions are stored strictly on your device.</li>
+          <li><strong>Optional Hacker News session:</strong> If you sign in, your HN session cookie and username are stored locally using Android Keystore-backed <span class="mono">expo-secure-store</span> with Android cloud backup disabled (<span class="mono">configureAndroidBackup: false</span>).</li>
+          <li><strong>Deleting your data:</strong> Sign out anytime under <em>Settings &rarr; Connection &amp; Account</em> to clear stored credentials, clear cached articles and databases under <em>Settings &rarr; Storage &amp; Diagnostics</em>, or uninstall the app to remove all local data permanently.</li>
+        </ul>
+
+        <h2>5. Permissions</h2>
+        <p>CacherNews requests only the minimal Android permissions required for offline syncing: <span class="mono">INTERNET</span>, <span class="mono">ACCESS_NETWORK_STATE</span>, <span class="mono">RECEIVE_BOOT_COMPLETED</span>, and <span class="mono">WAKE_LOCK</span> (for scheduled background rolling cache). It does not request camera, microphone, location, contacts, or storage permissions.</p>
+
+        <h2>6. This website (cachernews.app)</h2>
+        <p>This website is a static site served via Cloudflare. It uses <strong>no cookies</strong>, <strong>no local storage tracking</strong>, <strong>no third-party analytics</strong>, and makes <strong>zero third-party requests</strong> (fonts and images are self-hosted). Standard edge network connection logs handled by Cloudflare as our infrastructure provider are governed by Cloudflare&rsquo;s privacy policy.</p>
+
+        <h2>7. Children&rsquo;s privacy</h2>
+        <p>CacherNews is a general-audience news reader and does not knowingly collect personal information from children under 13 (or the applicable age of digital consent in your jurisdiction).</p>
+
+        <h2>8. Changes &amp; Contact</h2>
+        <p>If this policy changes materially, we will update the date at the top of this page and commit the change publicly to the repository. For privacy questions or security reports, open an issue at <a href="https://github.com/artes-dev/CacherNews/issues" rel="noopener">github.com/artes-dev/CacherNews/issues</a>.</p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">Y</span>
+          <span>CacherNews</span>
+        </a>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">Google Play</a>
+          <a href="https://github.com/artes-dev/CacherNews" rel="noopener">GitHub</a>
+          <a href="/privacy">Privacy Policy</a>
+        </div>
+      </div>
+      <p class="footer-legal">
+        &copy; 2026 Artes Development LLC. CacherNews is an independent, unofficial client for Hacker News (news.ycombinator.com) and is not affiliated with Y Combinator.
+      </p>
+    </div>
+  </footer>
+
+  <script src="/js/site.js" defer></script>
+</body>
+</html>

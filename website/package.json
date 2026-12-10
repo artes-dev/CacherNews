@@ -1,0 +1,6 @@
+{
+  "name": "cachernews-site",
+  "private": true,
+  "type": "module",
+  "description": "Static website for CacherNews (cachernews.app)."
+}

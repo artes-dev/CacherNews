@@ -77,6 +77,8 @@ CacherNews is an independent, unofficial client for Hacker News (news.ycombinato
 | --- | --- | --- |
 | **Package ID** | `com.cachernews.app` | — |
 | **Publisher** | Artes Development LLC | — |
+| **Website URL** | `https://cachernews.app` | Cloudflare Workers Static Assets |
+| **Privacy Policy URL** | `https://cachernews.app/privacy` | Plain-English, zero-tracking policy |
 | **Category** | News & Magazines | Free, no ads, no IAP |
 | **App icon** | `play-store-assets/app-icon-512.png` | `512×512` 24-bit opaque PNG |
 | **Feature graphic** | `play-store-assets/feature-graphic.png` | `1024×500` 24-bit opaque PNG |

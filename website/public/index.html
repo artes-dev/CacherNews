@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CacherNews — Offline-First Hacker News Reader for Android</title>
+  <meta name="description" content="Read Hacker News anywhere—even at 35,000 feet. Automatic rolling cache, one-tap 500-thread Flight Sync, clean offline article reader, instant SQLite FTS5 search, offline voting &amp; replies, and true 50/50 foldable support.">
+  <link rel="canonical" href="https://cachernews.app/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/favicon.png" sizes="64x64">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="theme-color" content="#FF6600">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CacherNews">
+  <meta property="og:url" content="https://cachernews.app/">
+  <meta property="og:title" content="CacherNews — Read Hacker News at 35,000 Feet">
+  <meta property="og:description" content="Offline-first Hacker News reader for Android. Flight Sync up to 500 threads &amp; articles, clean offline Reader, instant SQLite FTS5 search, offline outbox, and true 50/50 foldable support.">
+  <meta property="og:image" content="https://cachernews.app/assets/img/og.jpg?v=1">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="CacherNews — Read Hacker News even at 35,000 feet. Free and open source offline-first Hacker News app for Android showing Light Flight Sync feed and Dark offline article reader.">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="CacherNews — Read Hacker News at 35,000 Feet">
+  <meta name="twitter:description" content="Offline-first Hacker News reader for Android with Flight Sync, clean offline Reader, instant FTS5 search, and true 50/50 foldable dual-pane.">
+  <meta name="twitter:image" content="https://cachernews.app/assets/img/og.jpg?v=1">
+  <meta name="twitter:image:alt" content="CacherNews — Read Hacker News even at 35,000 feet. Free and open source offline-first Hacker News app for Android.">
+
+  <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/FiraSans-Regular.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/assets/fonts/FiraSans-ExtraBold.woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "MobileApplication",
+        "name": "CacherNews",
+        "operatingSystem": "Android 7.0+",
+        "applicationCategory": "NewsApplication",
+        "softwareVersion": "1.1.0",
+        "url": "https://cachernews.app/",
+        "downloadUrl": "https://play.google.com/store/apps/details?id=com.cachernews.app",
+        "installUrl": "https://play.google.com/store/apps/details?id=com.cachernews.app",
+        "codeRepository": "https://github.com/artes-dev/CacherNews",
+        "description": "Offline-first Hacker News reader for Android with automatic rolling cache, one-tap Flight Sync, distraction-free offline Reader, instant SQLite FTS5 search, offline voting and replies, and true 50/50 foldable dual-pane layout.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "Artes Development LLC"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does CacherNews really work with zero internet in Airplane Mode?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. CacherNews runs a sequential SQLite boot gate so it cold-starts straight into your cached feed with no blank screens or spinners. While online, it automatically caches up to 200 recent threads, comments, and articles—and Flight Sync lets you batch-download up to 500 before a trip."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens when I upvote or reply while offline?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Your upvote or reply is applied immediately in the local thread with a 'Queued • Will post when online' badge and stored in the Outbox Queue Manager, where you can edit or discard it anytime. When connectivity returns (or on Wi-Fi only, if you choose), CacherNews flushes queued actions in order."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does CacherNews run any backend servers or track my reading?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. CacherNews has zero backend servers, zero ads, and zero analytics. The app communicates directly from your phone to public Hacker News APIs (Algolia and Firebase), news.ycombinator.com when signed in, and the article URLs you choose to cache."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does CacherNews adapt to foldable phones and tablets?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "On unfolded foldables with a hardware hinge sensor, CacherNews splits into an exact 50/50 dual-pane layout with a centered 24dp crease-safe gutter and a one-tap Full / Stories button to hide the feed for full-width reading. Folding or unfolding keeps your open story, scroll position, and reply draft intact."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="CacherNews home">
+        <span class="brand-mark" aria-hidden="true">Y</span>
+        <span>CacherNews</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#screens">Screens</a>
+        <a href="#foldables">Foldables</a>
+        <a href="#features">Features</a>
+        <a href="#architecture">Open Source</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="theme-switcher" role="group" aria-label="Preview CacherNews reading theme">
+          <button type="button" class="theme-btn" data-set-theme="light" aria-pressed="true">Light</button>
+          <button type="button" class="theme-btn" data-set-theme="sepia" aria-pressed="false">Sepia</button>
+          <button type="button" class="theme-btn" data-set-theme="dark" aria-pressed="false">Dark</button>
+          <button type="button" class="theme-btn" data-set-theme="oled" aria-pressed="false">OLED</button>
+        </div>
+
+        <button type="button" class="status-trigger" id="status-trigger" aria-expanded="false" aria-controls="status-popover" title="Try CacherNews interactive Status Dot">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-label">Online</span>
+        </button>
+
+        <div class="status-popover" id="status-popover" role="dialog" aria-label="Connection status preview" hidden>
+          <div class="popover-head">
+            <div class="popover-title-wrap">
+              <span class="status-dot" aria-hidden="true"></span>
+              <div>
+                <p class="popover-title" id="popover-title">Online via Wi-Fi</p>
+                <p class="popover-sub" id="popover-sub">Live WebView &amp; automatic background caching</p>
+              </div>
+            </div>
+            <button type="button" class="popover-close" id="popover-close" aria-label="Close status sheet">&times;</button>
+          </div>
+          <div class="popover-stats">
+            <div class="popover-stat"><strong>100</strong><span>Threads</span></div>
+            <div class="popover-stat"><strong>13.8k</strong><span>Comments</span></div>
+            <div class="popover-stat"><strong>83</strong><span>Articles</span></div>
+            <div class="popover-stat"><strong>24.7M</strong><span>Disk</span></div>
+          </div>
+          <div class="popover-toggle-row">
+            <div>
+              <strong>Manual Offline Mode</strong>
+              <span>Try toggling the signature dot</span>
+            </div>
+            <button type="button" class="switch-btn" id="offline-switch" role="switch" aria-checked="false" aria-label="Toggle Manual Offline Mode demo"></button>
+          </div>
+        </div>
+
+        <a class="btn btn-primary btn-sm" href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">Get App</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span>v1.1.0 · Free &amp; Open Source for Android</span>
+          </div>
+          <h1>Read Hacker News at <span class="accent-word">35,000 feet.</span></h1>
+          <p class="hero-lead">
+            Most Hacker News apps stall the second your subway dives underground or your plane door closes.
+            <strong>CacherNews</strong> automatically caches threads, nested comments, and clean articles in local SQLite—and lets you Flight Sync up to 500 more in one tap.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 3.2v17.6c0 .5.5.8.9.5l14.6-8.8a.6.6 0 0 0 0-1L4.9 2.7c-.4-.3-.9 0-.9.5z"/></svg>
+              Get it on Google Play
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/artes-dev/CacherNews/releases" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download APK (GitHub)
+            </a>
+          </div>
+          <div class="hero-meta">
+            <span>Zero ads &amp; zero trackers</span>
+            <span>No middleman servers</span>
+            <span>Android 7.0+ &amp; Foldables</span>
+          </div>
+        </div>
+
+        <div class="hero-stage" aria-label="CacherNews Android screenshots">
+          <div class="phone-frame hero-phone-front">
+            <img src="/assets/img/screens/feed-flight-sync.webp" width="720" height="1280" alt="CacherNews Top Feed with Flight Sync completed showing 99 threads, 83 articles, green cache dots, and read times">
+          </div>
+          <div class="phone-frame hero-phone-back">
+            <img src="/assets/img/screens/offline-reader-dark.webp" width="720" height="1280" alt="CacherNews Dark Mode offline article reader displaying a cached article with local hero image and red offline status dot">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Proof Metrics Strip -->
+    <section class="metrics-band" aria-label="Key capabilities">
+      <div class="container metrics-grid">
+        <div class="metric-item">
+          <div class="metric-val">100<span>–500</span></div>
+          <div class="metric-label">Full threads, comments &amp; articles cached in one tap</div>
+        </div>
+        <div class="metric-item">
+          <div class="metric-val">&lt;25 <span>MB</span></div>
+          <div class="metric-label">Typical 100-story Flight Sync pack with local images</div>
+        </div>
+        <div class="metric-item">
+          <div class="metric-val">50 <span>/</span> 50</div>
+          <div class="metric-label">Hardware hinge-aware dual-pane split on foldables</div>
+        </div>
+        <div class="metric-item">
+          <div class="metric-val">0</div>
+          <div class="metric-label">Backend servers, ads, analytics, or tracking SDKs</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Screen Explorer -->
+    <section class="section" id="screens">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">Inside CacherNews v1.1</p>
+          <h2>Every screen built for calm, signal-free reading.</h2>
+          <p>Explore real screenshots captured from CacherNews v1.1.0—with live Flight Sync, Story Card Cache Dots, cached images in Reader mode, and instant offline search.</p>
+        </div>
+
+        <div class="explorer-grid reveal">
+          <div class="screen-tabs" role="tablist" aria-label="App screens">
+            <button type="button" class="screen-tab" role="tab" aria-selected="true"
+              data-screen-src="/assets/img/screens/feed-flight-sync.webp"
+              data-screen-alt="CacherNews Top Feed with Flight Sync completed, green and red story card cache dots, and estimated read times"
+              data-screen-caption="Automatic rolling cache plus one-tap Flight Sync (100 / 200 / 500) with glanceable cache dots and read times.">
+              <div class="screen-tab-title"><span>1. Flight Sync &amp; Cache Status Dots</span></div>
+              <div class="screen-tab-desc">Green, amber, red, and gray dots on every card tell you instantly which threads and articles are ready offline.</div>
+            </button>
+
+            <button type="button" class="screen-tab" role="tab" aria-selected="false"
+              data-screen-src="/assets/img/screens/offline-status.webp"
+              data-screen-alt="CacherNews Manual Offline Mode status sheet showing 100 cached threads, 13,854 comments, 83 articles, 24.7 MB disk size, and Outbox Queue"
+              data-screen-caption="Tap the persistent green/red dot in the top bar anytime for live cache stats, Outbox count, and Manual Offline Mode.">
+              <div class="screen-tab-title"><span>2. Live Status Dot &amp; Offline Sheet</span></div>
+              <div class="screen-tab-desc">See exact cached threads, comments, articles, and disk footprint—or cut all network calls with Manual Offline Mode.</div>
+            </button>
+
+            <button type="button" class="screen-tab" role="tab" aria-selected="false"
+              data-screen-src="/assets/img/screens/comments-thread.webp"
+              data-screen-alt="CacherNews nested comment thread with color-coded depth bars, links, and Cached badge"
+              data-screen-caption="Complete comment trees cached locally with color-coded depth bars, collapsible branches, and jump navigation.">
+              <div class="screen-tab-title"><span>3. Nested Comment Trees</span></div>
+              <div class="screen-tab-desc">Color-coded depth bars, formatted quotes and code blocks, offline reply queuing, and quick root-comment jumping.</div>
+            </button>
+
+            <button type="button" class="screen-tab" role="tab" aria-selected="false"
+              data-screen-src="/assets/img/screens/offline-reader-light.webp"
+              data-screen-alt="CacherNews distraction-free offline article reader with cached local hero image and clean serif typography"
+              data-screen-caption="Live WebView while online; distraction-free Reader mode with locally cached images and Raw HTML fallback offline.">
+              <div class="screen-tab-title"><span>4. Offline Article Reader</span></div>
+              <div class="screen-tab-desc">Strips popups, cookie banners, and clutter—caching clean editorial articles, images, GitHub READMEs, and ArXiv papers.</div>
+            </button>
+
+            <button type="button" class="screen-tab" role="tab" aria-selected="false"
+              data-screen-src="/assets/img/screens/reader-typography.webp"
+              data-screen-alt="Typography and Reading popover with XS-XXL scaling, Sans, Serif, and Mono fonts, and Compact, Comfortable, and Relaxed spacing"
+              data-screen-caption="Dial in XS–XXL text scale (80%–160%), Sans / Serif / Mono reader fonts, and line spacing without leaving the article.">
+              <div class="screen-tab-title"><span>5. Precision Typography Controls</span></div>
+              <div class="screen-tab-desc">Tune text scale, Serif/Sans/Mono faces, and line height on the fly from the reader toolbar.</div>
+            </button>
+
+            <button type="button" class="screen-tab" role="tab" aria-selected="false"
+              data-screen-src="/assets/img/screens/fts5-search.webp"
+              data-screen-alt="Instant offline SQLite FTS5 full-text search across cached stories, comments, and articles"
+              data-screen-caption="Full-text SQLite FTS5 search across cached story titles, comment bodies, and extracted article text—100% offline.">
+              <div class="screen-tab-title"><span>6. Instant Offline FTS5 Search</span></div>
+              <div class="screen-tab-desc">Search thousands of cached comments and full article bodies in milliseconds even in Airplane Mode.</div>
+            </button>
+
+            <button type="button" class="screen-tab" role="tab" aria-selected="false"
+              data-screen-src="/assets/img/screens/themes-settings.webp"
+              data-screen-alt="Appearance and Theme settings in Dark mode showing Light, Sepia, Dark, OLED Black, System, and 4 accent color palettes"
+              data-screen-caption="5 reading themes, 4 accent palettes, list density controls, and 7 thoughtfully organized Settings categories.">
+              <div class="screen-tab-title"><span>7. 5 Themes &amp; 4 Accent Palettes</span></div>
+              <div class="screen-tab-desc">Warm paper Light, book-ink Sepia, low-glare Dark, true #000000 OLED Black, and System—try them in the header above.</div>
+            </button>
+          </div>
+
+          <div class="explorer-stage">
+            <div class="phone-frame explorer-phone">
+              <img id="explorer-img" src="/assets/img/screens/feed-flight-sync.webp" width="720" height="1280" alt="CacherNews Top Feed with Flight Sync completed, green and red story card cache dots, and estimated read times">
+            </div>
+            <p class="explorer-caption" id="explorer-caption">Automatic rolling cache plus one-tap Flight Sync (100 / 200 / 500) with glanceable cache dots and read times.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Foldable Showcase Band -->
+    <section class="foldable-band" id="foldables">
+      <div class="container foldable-inner">
+        <div class="foldable-head reveal">
+          <p class="section-kicker">Foldables &amp; Tablets</p>
+          <h2>Unfold into a true 50/50 split.</h2>
+          <p>Built first-class for Pixel Fold, Galaxy Z Fold, and Android tablets—not a stretched phone UI.</p>
+        </div>
+
+        <div class="foldable-device reveal">
+          <div class="foldable-screen-wrap">
+            <img src="/assets/img/screens/foldable-5050-dark.webp" width="1384" height="1435" loading="lazy" alt="CacherNews unfolded foldable dual-pane layout in Dark theme showing exact 50/50 center-hinge split with feed on left and nested comments on right">
+          </div>
+        </div>
+
+        <div class="foldable-pillars reveal">
+          <div class="foldable-pillar">
+            <h3>True 50/50 Hinge Awareness</h3>
+            <p>Reads the Android hardware hinge via <span class="mono">expo-hinge</span> to place a centered 24dp crease-safe gutter right down the fold—so text never crosses the hinge.</p>
+          </div>
+          <div class="foldable-pillar">
+            <h3>One-Tap Full / Stories Toggle</h3>
+            <p>Tap <strong>Full</strong> at the top of the right pane to collapse the story list for distraction-free, full-width article and thread reading; tap <strong>Stories</strong> to bring it right back.</p>
+          </div>
+          <div class="foldable-pillar">
+            <h3>Zero-Loss Fold &amp; Unfold</h3>
+            <p>Configured with native <span class="mono">resizeableActivity</span> and state preservation so folding or unfolding keeps your selected thread, scroll offset, and half-written reply intact.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Step Flight Flow -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">How Flight Mode Works</p>
+          <h2>Zero spinners from gate to touchdown.</h2>
+          <p>Whether you prepare ahead or walk straight into a dead zone, your reading list is already on your phone.</p>
+        </div>
+
+        <div class="steps-grid reveal">
+          <div class="step-card">
+            <span class="step-num mono">01 · BEFORE BOARDING</span>
+            <h3>Tap Go Offline once</h3>
+            <p>CacherNews already keeps your latest 100 threads and articles warm automatically. Before a long flight, choose 100, 200, or 500 in the Flight Sync bar to cache the whole queue—with Pause, Resume, and storage caps.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num mono">02 · IN THE AIR</span>
+            <h3>Read, search, vote &amp; reply</h3>
+            <p>Launch cleanly in Airplane Mode with zero crashes. Read extracted articles with cached hero images, search every comment with SQLite FTS5, bookmark favorites, and queue upvotes or replies locally.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num mono">03 · TOUCHDOWN</span>
+            <h3>Automatic FIFO sync</h3>
+            <p>The moment your phone regains signal (or Wi-Fi only, if you prefer), CacherNews scrapes fresh HN tokens, posts your queued votes and replies in order, and reconciles them seamlessly inside your threads.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bento Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">Thoughtful Craft</p>
+          <h2>Designed around how people actually read Hacker News.</h2>
+          <p>Fast gestures, clear offline signals, and honest privacy defaults—without bloat or subscriptions.</p>
+        </div>
+
+        <div class="bento-grid reveal">
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
+            </div>
+            <h3>Glanceable Dot Language</h3>
+            <p>No guessing what will open offline. Every story card shows its live cache state right beside the domain pill.</p>
+            <div class="dot-legend">
+              <div class="dot-item"><span class="dot dot-green"></span><span>All cached</span></div>
+              <div class="dot-item"><span class="dot dot-amber"></span><span>Article pending</span></div>
+              <div class="dot-item"><span class="dot dot-red"></span><span>Failed (tap retry)</span></div>
+              <div class="dot-item"><span class="dot dot-gray"></span><span>Not cached yet</span></div>
+            </div>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </div>
+            <h3>Smart WebView &amp; Reader</h3>
+            <p>Browse live websites natively in WebView when connected, then drop effortlessly into clean extracted Reader mode or Raw HTML offline—including specialized parsing for GitHub READMEs, ArXiv papers, PDFs, and YouTube.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </div>
+            <h3>Optimistic Offline Outbox</h3>
+            <p>Upvotes and replies appear immediately inside the thread with a <em>Queued</em> pill. Edit, retry, or discard pending actions anytime in Outbox Manager before they flush automatically.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <h3>SQLite FTS5 Full-Text Search</h3>
+            <p>Three Porter-stemmed FTS5 virtual indexes cover story titles, every cached comment, and extracted article bodies—giving instant offline search plus optional live Algolia augmentation.</p>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="19" cy="13" r="2"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 22c5.5 0 10-4.5 10-10S17.5 2 12 2 2 6.5 2 12c0 3 1.5 5 4 5h1.5a2.5 2.5 0 0 1 0 5H12z"/></svg>
+            </div>
+            <h3>Themes Built for Reading</h3>
+            <p>Switch between warm paper Light, book-ink Sepia, low-glare Dark, OLED Black, or System—paired with 4 editorial accent colors. Test them live right here:</p>
+            <div class="theme-swatches" role="group" aria-label="Switch page theme preview">
+              <button type="button" class="swatch-chip" data-set-theme="light" aria-pressed="true"><span class="swatch-dot swatch-light"></span>Light</button>
+              <button type="button" class="swatch-chip" data-set-theme="sepia" aria-pressed="false"><span class="swatch-dot swatch-sepia"></span>Sepia</button>
+              <button type="button" class="swatch-chip" data-set-theme="dark" aria-pressed="false"><span class="swatch-dot swatch-dark"></span>Dark</button>
+              <button type="button" class="swatch-chip" data-set-theme="oled" aria-pressed="false"><span class="swatch-dot swatch-oled"></span>OLED</button>
+            </div>
+          </article>
+
+          <article class="bento-card">
+            <div class="bento-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>Private &amp; Direct</h3>
+            <p>No CacherNews backend, no accounts of ours, no ads, and no analytics. Your optional HN login stays encrypted locally via Android Keystore with cloud backup disabled. <a href="/privacy">Read the privacy policy &rarr;</a></p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Source & Engineering Strip -->
+    <section class="section" id="architecture">
+      <div class="container">
+        <div class="tech-panel reveal">
+          <div>
+            <p class="section-kicker">Open Source Engineering</p>
+            <h2>Inspect every line on GitHub.</h2>
+            <p class="hero-lead">
+              CacherNews is engineered with strict TypeScript, transactional crash recovery, bounded concurrency pools, and full SQLite WAL + FTS5 test coverage running directly on <span class="mono">node:sqlite</span>.
+            </p>
+            <a class="btn btn-secondary" href="https://github.com/artes-dev/CacherNews" rel="noopener">
+              View artes-dev/CacherNews on GitHub &rarr;
+            </a>
+          </div>
+          <div class="tech-specs">
+            <div class="spec-box">
+              <div class="spec-k">Stack</div>
+              <div class="spec-v mono">Expo 58 · RN 0.88 · TS strict</div>
+            </div>
+            <div class="spec-box">
+              <div class="spec-k">Storage</div>
+              <div class="spec-v mono">SQLite WAL · 3× FTS5 (Porter)</div>
+            </div>
+            <div class="spec-box">
+              <div class="spec-k">HN Data Path</div>
+              <div class="spec-v mono">Algolia fast path + Firebase</div>
+            </div>
+            <div class="spec-box">
+              <div class="spec-k">Extractor</div>
+              <div class="spec-v mono">htmlparser2 · URI allowlist</div>
+            </div>
+            <div class="spec-box">
+              <div class="spec-k">Security</div>
+              <div class="spec-v mono">Keystore SecureStore · No backup</div>
+            </div>
+            <div class="spec-box">
+              <div class="spec-k">Foldables</div>
+              <div class="spec-v mono">expo-hinge · 24dp crease gutter</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">Questions</p>
+          <h2>Plain answers before you install.</h2>
+        </div>
+
+        <div class="faq-list reveal">
+          <details class="faq-item" open>
+            <summary>Does CacherNews really work with zero internet in Airplane Mode?</summary>
+            <div class="faq-body">
+              <p>Yes. CacherNews uses a sequential SQLite boot gate so it cold-starts straight into your cached feed with no blank screens or infinite spinners. While online, it automatically keeps up to 200 recent threads, comments, and articles cached—and one-tap <strong>Flight Sync</strong> downloads up to 500 before a trip.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>What happens when I upvote or reply while offline?</summary>
+            <div class="faq-body">
+              <p>Your action is stored locally in SQLite and appears right away inside the thread with a <em>Queued &bull; Will post when online</em> badge. You can edit or delete queued items anytime in the <strong>Outbox Manager</strong>. Once your device reconnects (or connects to Wi-Fi, if you enable Wi-Fi-only syncing), CacherNews flushes the queue in FIFO order.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Does CacherNews run any servers or collect analytics?</summary>
+            <div class="faq-body">
+              <p>No. There are zero CacherNews backend servers, zero ads, and zero analytics. Your phone talks directly to public Hacker News APIs (Algolia and Firebase), <span class="mono">news.ycombinator.com</span> (only when you sign in, upvote, or reply), and the external article URLs you cache. See the full <a href="/privacy">Privacy Policy</a>.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>How does CacherNews work on foldables and tablets?</summary>
+            <div class="faq-body">
+              <p>On unfolded foldables with a hardware hinge sensor (such as Pixel Fold or Galaxy Z Fold), CacherNews automatically renders an equal 50/50 dual-pane split with a centered 24dp crease-safe gutter. You can tap <strong>Full</strong> to hide the left story list anytime, or choose 35/65, 40/60, or 45/55 ratios on tablets.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Is it free? Can I sideload it without Google Play?</summary>
+            <div class="faq-body">
+              <p>Yes—CacherNews is completely free with no in-app purchases or ads. Install it from <a href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">Google Play</a> or grab verified APKs and <span class="mono">SHA256SUMS.txt</span> directly from <a href="https://github.com/artes-dev/CacherNews/releases" rel="noopener">GitHub Releases</a>.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-card reveal">
+          <h2>Take the front page with you.</h2>
+          <p>Free, open source, and engineered for every flight, subway tunnel, and dead zone.</p>
+          <div class="cta-actions">
+            <a class="btn btn-primary" href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 3.2v17.6c0 .5.5.8.9.5l14.6-8.8a.6.6 0 0 0 0-1L4.9 2.7c-.4-.3-.9 0-.9.5z"/></svg>
+              Get it on Google Play
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/artes-dev/CacherNews" rel="noopener">
+              Browse Source on GitHub
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">Y</span>
+          <span>CacherNews</span>
+        </a>
+        <div class="footer-links">
+          <a href="https://play.google.com/store/apps/details?id=com.cachernews.app" rel="noopener">Google Play</a>
+          <a href="https://github.com/artes-dev/CacherNews" rel="noopener">GitHub</a>
+          <a href="https://github.com/artes-dev/CacherNews/releases" rel="noopener">Releases</a>
+          <a href="/privacy">Privacy Policy</a>
+        </div>
+      </div>
+      <p class="footer-legal">
+        &copy; 2026 Artes Development LLC. CacherNews is an independent, unofficial client for Hacker News (news.ycombinator.com) and is not affiliated with Y Combinator. Android and Google Play are trademarks of Google LLC. This website uses no cookies, no analytics, and makes zero third-party requests.
+      </p>
+    </div>
+  </footer>
+
+  <script src="/js/site.js" defer></script>
+</body>
+</html>

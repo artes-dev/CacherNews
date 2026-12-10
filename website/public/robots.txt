@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://cachernews.app/sitemap.xml

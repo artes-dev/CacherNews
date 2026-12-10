@@ -10,9 +10,11 @@
 </p>
 
 <p align="center">
+  <a href="https://cachernews.app"><strong>Website (cachernews.app)</strong></a> ·
   <a href="https://github.com/artes-dev/CacherNews/releases">Releases (v1.1.0)</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-cachernews">Features</a> ·
+  <a href="https://cachernews.app/privacy">Privacy Policy</a>
 </p>
 
 ---
@@ -142,6 +144,9 @@ CacherNews/
 │   ├── sync/                         # rollingSync, articleExtractor, flightSync, outboxFlusher, backgroundTask
 │   ├── theme/                        # 5 theme palettes, 4 accent palettes & typography metrics
 │   └── utils/                        # HTML parser, URL normalizer, concurrency pool, FileStorageAdapter, formatters
+├── website/                          # Static site for cachernews.app (Cloudflare Workers Static Assets)
+│   ├── cloudflare.config.ts          # Cloudflare deploy config (cachernews.app & www.cachernews.app)
+│   └── public/                       # Landing page, /privacy policy, 404, self-hosted fonts & WebP assets
 └── __tests__/                        # Vitest unit, integration & regression test suite (using node:sqlite)
 ```
 

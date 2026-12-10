@@ -1,0 +1,16 @@
+{
+  "name": "CacherNews",
+  "short_name": "CacherNews",
+  "description": "Offline-first Hacker News reader for Android.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F7",
+  "theme_color": "#FF6600",
+  "icons": [
+    {
+      "src": "/assets/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
