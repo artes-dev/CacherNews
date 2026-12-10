@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="CacherNews logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#202530"/>
+      <stop offset="55%" stop-color="#14171E"/>
+      <stop offset="100%" stop-color="#0B0D12"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="230" cy="245" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6600" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#FF6600" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="orange" x1="242" y1="168" x2="242" y2="338" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8C3B"/>
+      <stop offset="100%" stop-color="#FF5500"/>
+    </linearGradient>
+    <linearGradient id="green" x1="354" y1="224" x2="414" y2="288" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="100%" stop-color="#16A34A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian squircle tile -->
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#bg)"/>
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#aura)"/>
+  <rect x="13" y="13" width="486" height="486" rx="111" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="5"/>
+
+  <!-- Bold geometric C arc (warm paper white, optically centered with dot) -->
+  <path d="M 342 154 A 142 142 0 1 0 342 358" fill="none" stroke="#FAF9F7" stroke-width="46" stroke-linecap="round"/>
+
+  <!-- Offline cache-down arrow + local cache bar (editorial vermilion) -->
+  <path d="M 244 176 L 244 266" fill="none" stroke="url(#orange)" stroke-width="32" stroke-linecap="round"/>
+  <path d="M 200 228 L 244 272 L 288 228" fill="none" stroke="url(#orange)" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 196 318 L 292 318" fill="none" stroke="url(#orange)" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- Signature Ready-Offline emerald dot perched in the C opening -->
+  <circle cx="382" cy="256" r="44" fill="#22C55E" fill-opacity="0.18"/>
+  <circle cx="382" cy="256" r="30" fill="url(#green)"/>
+</svg>

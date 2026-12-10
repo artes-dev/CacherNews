@@ -258,17 +258,13 @@ a:hover {
   text-decoration: none;
 }
 
-.brand-mark {
+.brand-logo {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #FF7417 0%, #DF4F00 100%);
-  color: #FFFFFF;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 17px;
-  box-shadow: 0 2px 8px rgba(255, 102, 0, 0.28);
+  display: block;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
 }
 
 .nav-links {

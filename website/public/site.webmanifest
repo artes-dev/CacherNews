@@ -5,12 +5,17 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FAF9F7",
-  "theme_color": "#FF6600",
+  "theme_color": "#14171E",
   "icons": [
     {
       "src": "/assets/img/icon-512.png",
       "sizes": "512x512",
       "type": "image/png"
+    },
+    {
+      "src": "/assets/img/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
     }
   ]
 }
