@@ -81,5 +81,5 @@ CacherNews is an independent, unofficial client for Hacker News (news.ycombinato
 | **App icon** | `play-store-assets/app-icon-512.png` | `512×512` 24-bit opaque PNG |
 | **Feature graphic** | `play-store-assets/feature-graphic.png` | `1024×500` 24-bit opaque PNG |
 | **Phone screenshots (8)** | `play-store-assets/phone-screenshots/01..08*.png` | `1080×1920` (9:16), 24-bit opaque PNG |
-| **Tablet / Foldable screenshot** | `play-store-assets/tablet-foldable-screenshots/01-foldable-dual-pane-dark.png` | `1800×2200`, 24-bit opaque PNG |
+| **Tablet / Foldable screenshot** | `play-store-assets/tablet-foldable-screenshots/01-foldable-dual-pane-dark.png` | `2076×2152`, 24-bit opaque PNG |
 | **Source repository** | `https://github.com/artes-dev/CacherNews` | Open source |

@@ -195,7 +195,7 @@ CacherNews/
 │   ├── feature-graphic.png           # Google Play Store feature graphic (1024x500, 24-bit RGB PNG)
 │   ├── listing-copy.md               # Paste-ready Google Play Store title, descriptions & metadata
 │   ├── phone-screenshots/            # 8 Google Play phone screenshots (1080x1920, 24-bit RGB PNG)
-│   └── tablet-foldable-screenshots/  # Unfolded foldable dual-pane screenshot (1800x2200, 24-bit RGB PNG)
+│   └── tablet-foldable-screenshots/  # Unfolded foldable dual-pane screenshot (2076x2152, 24-bit RGB PNG)
 ├── src/
 │   ├── api/                          # Algolia, Firebase, and HN Web (login/vote/reply) clients
 │   ├── components/                   # StatusDot, StatusSheet, OnboardingModal, FlightSyncBar, StoryCard, CommentTree, CommentHtml, ReaderView, TypographyPopover, SplitLayout, ToastBanner
