@@ -221,33 +221,3 @@ Verify `android/app/src/main/AndroidManifest.xml` includes:
    # Re-enable connectivity to verify automatic outbox flushing
    adb shell cmd connectivity airplane-mode disable
    ```
-
----
-
-## CI/CD Releases &amp; Google Play Store Deployment
-
-Two GitHub Actions workflows automate release builds and Google Play production uploads:
-
-1. **Release Android (APK &amp; AAB)** (`.github/workflows/release-android.yml`)
-   - **Triggers:** Pushing a version tag (`v*`, e.g. `v1.1.0`) or manual `workflow_dispatch`.
-   - **Behavior:** Runs `npm run typecheck` and `npm test`, prebuilds Android with `APP_VERSION` and `ANDROID_VERSION_CODE`, builds signed release `.apk` and `.aab` artifacts (plus `SHA256SUMS.txt` and R8 `mapping.txt`), and publishes a GitHub Release.
-2. **Deploy AAB to Google Play (Production)** (`.github/workflows/deploy-play-store.yml`)
-   - **Triggers:** Automatically via `workflow_run` when `Release Android (APK & AAB)` succeeds on a stable `v*` tag (excluding prereleases containing `-`), or manually via `workflow_dispatch`.
-   - **Behavior:** Verifies the `.aab` is signed with a release upload certificate (rejecting debug-signed bundles), generates Play Store release notes from the GitHub Release body, and uploads the `.aab` + `mapping.txt` to Google Play's `production` track via `r0adkll/upload-google-play@v1`.
-
-### Required GitHub Repository Secrets
-
-Configure under **Settings → Secrets and variables → Actions**:
-
-| Secret | Used By | Description |
-| --- | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Release &amp; Play Deploy | Base64-encoded Android upload keystore: `base64 -w 0 upload-keystore.jks` |
-| `ANDROID_KEYSTORE_PASSWORD` | Release &amp; Play Deploy | Keystore password |
-| `ANDROID_KEY_ALIAS` | Release &amp; Play Deploy | Upload key alias |
-| `ANDROID_KEY_PASSWORD` | Release &amp; Play Deploy | Upload key password |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Play Deploy | Google Cloud Service Account JSON key granted **Release Manager** permissions in Google Play Console |
-
-Optional repository variable:
-- `ANDROID_VERSION_CODE_OFFSET`: Non-negative integer added to `github.run_number` when computing default `versionCode` values.
-
-> **First-Time Play Store Note:** Google Play Console requires the initial `.aab` for a brand-new application ID (`com.cachernews.app`) to be uploaded once manually in Play Console before automated API uploads to the `production` track succeed. While the listing is still in draft state, use `workflow_dispatch` with `release_status: draft`.
