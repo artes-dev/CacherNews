@@ -19,7 +19,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     versionCode: androidVersionCode,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
-      backgroundColor: '#FD5B01',
+      backgroundColor: '#FF6D1A',
     },
     softwareKeyboardLayoutMode: 'resize',
     permissions: [
