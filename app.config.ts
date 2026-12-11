@@ -1,6 +1,6 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
-const appVersion = process.env.APP_VERSION?.trim() || '1.1.1';
+const appVersion = process.env.APP_VERSION?.trim() || '1.2.0';
 const parsedVersionCode = Number.parseInt(process.env.ANDROID_VERSION_CODE ?? '1', 10);
 const androidVersionCode =
   Number.isFinite(parsedVersionCode) && parsedVersionCode > 0 ? parsedVersionCode : 1;

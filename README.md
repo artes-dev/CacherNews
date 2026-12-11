@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://cachernews.app"><strong>Website (cachernews.app)</strong></a> ·
-  <a href="https://github.com/artes-dev/CacherNews/releases">Releases (v1.1.1)</a> ·
+  <a href="https://github.com/artes-dev/CacherNews/releases">Releases (v1.2.0)</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-cachernews">Features</a> ·
   <a href="https://cachernews.app/privacy">Privacy Policy</a> ·
