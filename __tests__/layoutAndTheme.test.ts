@@ -17,7 +17,15 @@ vi.mock('expo-web-browser', () => ({
 vi.mock('react-native-webview', () => ({
   default: 'WebView',
 }));
+vi.mock('react-native-reanimated', () => ({
+  default: { View: 'Animated.View' },
+  Easing: { out: () => () => 0, cubic: () => 0 },
+  useAnimatedStyle: () => ({}),
+  useSharedValue: (v: number) => ({ value: v }),
+  withTiming: (v: number) => v,
+}));
 
+import { computePieAngles } from '@/components/CacheProgressPie';
 import {
   buildFlattenedCommentTree,
   computeCollapsedIdsForDepth,
@@ -477,5 +485,33 @@ describe('SettingsStore Persistence & Sanitization (settingsStore.ts)', () => {
     useSyncStore.setState({ isOnboardingOpen: false });
     await useSyncStore.getState().hydrateSyncState(db);
     expect(useSyncStore.getState().isOnboardingOpen).toBe(false);
+  });
+
+  it('tracks and clears per-story cache progress cleanly in syncStore', () => {
+    useSyncStore.setState({ storyCacheProgress: {} });
+    const store = useSyncStore.getState();
+
+    store.setStoryCacheProgress(42, 0.01);
+    expect(useSyncStore.getState().storyCacheProgress[42]).toBe(0.05);
+
+    store.setStoryCacheProgress(42, 0.678);
+    expect(useSyncStore.getState().storyCacheProgress[42]).toBe(0.68);
+
+    store.setStoryCacheProgress(42, 1.5);
+    expect(useSyncStore.getState().storyCacheProgress[42]).toBe(1);
+
+    store.clearStoryCacheProgress(42);
+    expect(useSyncStore.getState().storyCacheProgress[42]).toBeUndefined();
+  });
+
+  it('computes accurate pie chart wedge angles across [0, 1]', () => {
+    expect(computePieAngles(0)).toEqual({ clamped: 0, rightDeg: 0, leftDeg: 0, showLeft: false });
+    expect(computePieAngles(0.25)).toEqual({ clamped: 0.25, rightDeg: 90, leftDeg: 0, showLeft: false });
+    expect(computePieAngles(0.5)).toEqual({ clamped: 0.5, rightDeg: 180, leftDeg: 0, showLeft: false });
+    expect(computePieAngles(0.75)).toEqual({ clamped: 0.75, rightDeg: 180, leftDeg: 90, showLeft: true });
+    expect(computePieAngles(1)).toEqual({ clamped: 1, rightDeg: 180, leftDeg: 180, showLeft: true });
+    expect(computePieAngles(-0.5).clamped).toBe(0);
+    expect(computePieAngles(2.5).clamped).toBe(1);
+    expect(computePieAngles(Number.NaN).clamped).toBe(0);
   });
 });

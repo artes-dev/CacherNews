@@ -747,7 +747,9 @@ async function applyImageCachingPolicy(
 
   // 'on' mode: cache up to 24 inline images within budget
   const MAX_INLINE_IMAGES = 24;
+  const totalInlineBudgeted = Math.min(imgs.length, MAX_INLINE_IMAGES);
   let cachedCount = 0;
+  let processedImages = 0;
   for (const img of imgs) {
     const src = img.attribs.src;
     if (!src) {
@@ -775,6 +777,10 @@ async function applyImageCachingPolicy(
       fileStorage,
       signal
     );
+    processedImages++;
+    if (totalInlineBudgeted > 0) {
+      options.onProgress?.(0.6 + (Math.min(processedImages, totalInlineBudgeted) / totalInlineBudgeted) * 0.28);
+    }
     if (cached) {
       cachedCount++;
       totalImageBytes += cached.bytes;
@@ -1372,6 +1378,7 @@ async function handleGenericHtmlArticle(
   signal?: AbortSignal
 ): Promise<ArticleRecord> {
   try {
+    options.onProgress?.(0.12);
     const res = await fetchBytesWithCap(
       url,
       {
@@ -1386,6 +1393,7 @@ async function handleGenericHtmlArticle(
       return await handlePdfArticle(storyId, url, res, options, fileStorage, db, signal);
     }
 
+    options.onProgress?.(0.45);
     const html = new TextDecoder('utf-8', { fatal: false }).decode(res.bytes);
     const extracted = extractReadableFromHtml(html, res.finalUrl);
 
@@ -1396,6 +1404,7 @@ async function handleGenericHtmlArticle(
     );
     const textBytes = new TextEncoder().encode(preWrapped).byteLength;
 
+    options.onProgress?.(0.6);
     const imageResult = await applyImageCachingPolicy(
       storyId,
       preWrapped,
@@ -1422,6 +1431,7 @@ async function handleGenericHtmlArticle(
       }
     }
 
+    options.onProgress?.(0.92);
     const extractedPath = `articles/${storyId}.extracted.html`;
     const extractedBytes = await fileStorage.writeText(extractedPath, finalExtractedHtml);
 
@@ -1433,7 +1443,7 @@ async function handleGenericHtmlArticle(
       rawBytes = await fileStorage.writeText(rawHtmlPath, sanitizedRaw);
     }
 
-    return await persistArticleInput(
+    const stored = await persistArticleInput(
       {
         story_id: storyId,
         url,
@@ -1455,6 +1465,8 @@ async function handleGenericHtmlArticle(
       },
       db
     );
+    options.onProgress?.(1);
+    return stored;
   } catch (err) {
     if (err instanceof AbortError) throw err;
     const httpStatus =
@@ -1540,18 +1552,27 @@ export async function extractAndStoreArticle(
   }
 
   const runHandler = async (): Promise<ArticleRecord> => {
+    options.onProgress?.(0.08);
     const kind = classifyUrl(url);
     if (kind === 'pdf') {
-      return await handlePdfArticle(storyId, url, null, options, fileStorage, db, articleController.signal);
+      const res = await handlePdfArticle(storyId, url, null, options, fileStorage, db, articleController.signal);
+      options.onProgress?.(1);
+      return res;
     }
     if (kind === 'github' && isGitHubRepoRoot(url)) {
-      return await handleGitHubRepoArticle(storyId, url, options, fileStorage, db, articleController.signal);
+      const res = await handleGitHubRepoArticle(storyId, url, options, fileStorage, db, articleController.signal);
+      options.onProgress?.(1);
+      return res;
     }
     if (kind === 'arxiv') {
-      return await handleArxivArticle(storyId, url, options, fileStorage, db, articleController.signal);
+      const res = await handleArxivArticle(storyId, url, options, fileStorage, db, articleController.signal);
+      options.onProgress?.(1);
+      return res;
     }
     if (kind === 'youtube') {
-      return await handleYouTubeArticle(storyId, url, options, fileStorage, db, articleController.signal);
+      const res = await handleYouTubeArticle(storyId, url, options, fileStorage, db, articleController.signal);
+      options.onProgress?.(1);
+      return res;
     }
 
     return await handleGenericHtmlArticle(

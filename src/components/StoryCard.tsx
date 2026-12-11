@@ -16,7 +16,9 @@ import type { StoryWithStatus } from '@/db/types';
 import { useTheme } from '@/hooks/useTheme';
 import { useTypography } from '@/hooks/useTypography';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useSyncStore } from '@/store/syncStore';
 import { formatRelativeTime } from '@/utils/timeFormat';
+import { CacheProgressPie } from './CacheProgressPie';
 
 const LEFT_ACTION_WIDTH = 92;
 const RIGHT_ACTION_BTN_WIDTH = 72;
@@ -57,6 +59,8 @@ export function StoryCard({
   const showMetadataPills = useSettingsStore((s) => s.settings.showMetadataPills);
   const showDomainBadges = useSettingsStore((s) => s.settings.showDomainBadges);
   const showCacheIcons = useSettingsStore((s) => s.settings.showCacheIcons);
+  const cacheProgress = useSyncStore((s) => s.storyCacheProgress[story.id]);
+  const isCachingEntry = cacheProgress !== undefined;
 
   const translateX = useSharedValue(0);
   const startX = useSharedValue(0);
@@ -141,6 +145,15 @@ export function StoryCard({
     listDensity === 'compact' ? 8 : listDensity === 'spacious' ? 16 : 12;
 
   const handlePressCacheDot = () => {
+    if (isCachingEntry) {
+      const pct = Math.round(cacheProgress * 100);
+      Alert.alert(
+        'Caching Offline',
+        `Downloading this entry for offline reading (${pct}%).`
+      );
+      return;
+    }
+
     if (story.article_status === 'failed') {
       Alert.alert(
         'Article Cache Failed',
@@ -181,6 +194,25 @@ export function StoryCard({
 
   const renderCacheIndicator = () => {
     if (!showCacheIcons) return null;
+
+    if (isCachingEntry) {
+      const pct = Math.round(cacheProgress * 100);
+      return (
+        <Pressable
+          onPress={handlePressCacheDot}
+          hitSlop={8}
+          style={styles.cacheDotHit}
+          accessibilityRole="button"
+          accessibilityLabel={`Caching offline (${pct}%)`}
+        >
+          <CacheProgressPie
+            progress={cacheProgress}
+            size={12}
+            color={theme.statusOnline}
+          />
+        </Pressable>
+      );
+    }
 
     let dotColor = `${theme.textMuted}66`;
     let label = 'Not cached offline yet';

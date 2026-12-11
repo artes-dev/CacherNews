@@ -43,6 +43,7 @@ export interface ExtractorOptions {
   perArticleMaxBytes: number;
   timeoutMs: number;
   userAgent?: string;
+  onProgress?: (progress: number) => void;
 }
 
 export interface SyncRuntimeDeps {
@@ -57,6 +58,7 @@ export interface SyncRuntimeDeps {
   onAuthExpired?: () => void;
   onRollingSyncStateChange?: (syncing: boolean) => void;
   onOutboxFlushStateChange?: (flushing: boolean) => void;
+  onStoryProgress?: (storyId: number, progress: number | null) => void;
 }
 
 export interface RollingSyncOptions {

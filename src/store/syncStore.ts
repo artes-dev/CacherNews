@@ -41,6 +41,7 @@ export interface SyncStoreState {
   activeFlightJob: SyncJobRecord | null;
   lastSummary: FlightSyncSummary | null;
   lastRollingSyncAt: number | null;
+  storyCacheProgress: Record<number, number>;
   toastMessage: string | null;
   toastId: number;
   isStatusSheetOpen: boolean;
@@ -51,6 +52,8 @@ export interface SyncStoreState {
   setActiveFlightJob: (job: SyncJobRecord | null) => void;
   setLastSummary: (summary: FlightSyncSummary | null) => void;
   setLastRollingSyncAt: (timestamp: number | null) => void;
+  setStoryCacheProgress: (storyId: number, progress: number) => void;
+  clearStoryCacheProgress: (storyId: number) => void;
   showToast: (message: string) => void;
   dismissToast: () => void;
   setStatusSheetOpen: (open: boolean) => void;
@@ -65,6 +68,7 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
   activeFlightJob: null,
   lastSummary: null,
   lastRollingSyncAt: null,
+  storyCacheProgress: {},
   toastMessage: null,
   toastId: 0,
   isStatusSheetOpen: false,
@@ -94,6 +98,28 @@ export const useSyncStore = create<SyncStoreState>((set) => ({
 
   setLastRollingSyncAt(timestamp: number | null): void {
     set({ lastRollingSyncAt: timestamp });
+  },
+
+  setStoryCacheProgress(storyId: number, progress: number): void {
+    const clamped = Math.round(Math.max(0.05, Math.min(1, progress)) * 100) / 100;
+    set((state) => {
+      if (state.storyCacheProgress[storyId] === clamped) return state;
+      return {
+        storyCacheProgress: {
+          ...state.storyCacheProgress,
+          [storyId]: clamped,
+        },
+      };
+    });
+  },
+
+  clearStoryCacheProgress(storyId: number): void {
+    set((state) => {
+      if (!(storyId in state.storyCacheProgress)) return state;
+      const next = { ...state.storyCacheProgress };
+      delete next[storyId];
+      return { storyCacheProgress: next };
+    });
   },
 
   showToast(message: string): void {
@@ -208,6 +234,16 @@ export function buildSyncRuntimeDeps(overrides?: Partial<SyncRuntimeDeps>): Sync
       overrides?.onOutboxFlushStateChange ??
       ((flushing) => {
         useSyncStore.getState().setOutboxFlushing(flushing);
+      }),
+    onStoryProgress:
+      overrides?.onStoryProgress ??
+      ((storyId, progress) => {
+        const store = useSyncStore.getState();
+        if (progress === null) {
+          store.clearStoryCacheProgress(storyId);
+        } else {
+          store.setStoryCacheProgress(storyId, progress);
+        }
       }),
   };
 }

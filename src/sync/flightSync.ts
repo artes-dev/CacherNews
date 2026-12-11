@@ -364,6 +364,7 @@ async function executeFlightJob(
         pendingPhase1,
         async (item) => {
           if (signal.aborted) throw new AbortError();
+          deps.onStoryProgress?.(item.story_id, 0.15);
           try {
             const payload = await fetchPhase1ThreadWithRetry(
               item.story_id,
@@ -372,6 +373,7 @@ async function executeFlightJob(
               signal
             );
             if (signal.aborted) throw new AbortError();
+            deps.onStoryProgress?.(item.story_id, payload.story.url ? 0.45 : 0.9);
 
             const now = Date.now();
             await db.withTransactionAsync(async (tx) => {
@@ -422,6 +424,8 @@ async function executeFlightJob(
               },
               db
             );
+          } finally {
+            deps.onStoryProgress?.(item.story_id, null);
           }
         },
         { concurrency: FLIGHT_CONCURRENCY, signal }
@@ -540,13 +544,17 @@ async function executeFlightJob(
           }
 
           let article;
+          deps.onStoryProgress?.(item.story_id, 0.5);
           try {
             article = await runWithItemDeadline(
               (itemSignal) =>
                 extractAndStoreArticle(
                   item.story_id,
                   targetUrl,
-                  extractorOptions,
+                  {
+                    ...extractorOptions,
+                    onProgress: (p) => deps.onStoryProgress?.(item.story_id, 0.5 + p * 0.48),
+                  },
                   deps.fileStorage,
                   itemSignal,
                   db
@@ -555,6 +563,7 @@ async function executeFlightJob(
               signal
             );
           } catch (err) {
+            deps.onStoryProgress?.(item.story_id, null);
             if (signal.aborted || err instanceof AbortError) {
               throw new AbortError();
             }
@@ -596,8 +605,12 @@ async function executeFlightJob(
             return;
           }
 
-          if (signal.aborted) throw new AbortError();
+          if (signal.aborted) {
+            deps.onStoryProgress?.(item.story_id, null);
+            throw new AbortError();
+          }
 
+          deps.onStoryProgress?.(item.story_id, null);
           if (article.status === 'cached') {
             await syncJobsRepo.markItemPhase2(jobId, item.story_id, 'done', null, db);
             completedArticles++;

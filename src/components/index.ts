@@ -1,4 +1,5 @@
 export * from './StatusDot';
+export * from './CacheProgressPie';
 export * from './StatusSheet';
 export * from './FlightSyncBar';
 export * from './StoryCard';

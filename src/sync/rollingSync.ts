@@ -317,12 +317,15 @@ async function executeRollingSync(
           };
         }
 
+        deps.onStoryProgress?.(storyId, 0.15);
         try {
           const payload = await fetchFullThreadWithFallback(storyId, fbHeader, timeoutMs);
           storiesFetched++;
+          deps.onStoryProgress?.(storyId, payload.story.url ? 0.45 : 0.9);
           return payload;
         } catch {
           errors++;
+          deps.onStoryProgress?.(storyId, null);
           return null;
         }
       }
@@ -351,6 +354,10 @@ async function executeRollingSync(
       if (offset >= EAGER_FIRST_SCREEN_COUNT) {
         await publishFeedItems();
       }
+    }
+
+    for (const storyId of chunkIds) {
+      deps.onStoryProgress?.(storyId, null);
     }
   }
 
@@ -566,6 +573,7 @@ export async function runRollingArticleCache(
         }
 
         attempted++;
+        deps.onStoryProgress?.(candidate.id, 0.5);
         const timeoutMs = (currentSettings.requestTimeoutSec ?? 12) * 1000;
         const itemController = new AbortController();
         const onParentAbort = () => itemController.abort();
@@ -581,6 +589,7 @@ export async function runRollingArticleCache(
               imageCaching: currentSettings.imageCaching,
               perArticleMaxBytes: (currentSettings.perArticleMaxMb ?? 5) * 1024 * 1024,
               timeoutMs,
+              onProgress: (p) => deps.onStoryProgress?.(candidate.id, 0.5 + p * 0.48),
             },
             deps.fileStorage,
             itemController.signal,
@@ -595,6 +604,7 @@ export async function runRollingArticleCache(
         } catch {
           failed++;
         } finally {
+          deps.onStoryProgress?.(candidate.id, null);
           clearTimeout(deadline);
           controller.signal.removeEventListener('abort', onParentAbort);
           if (!controller.signal.aborted && !options.isBackground && candidates.length > 1) {

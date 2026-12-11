@@ -293,6 +293,9 @@ export default function FeedScreen() {
         return;
       }
       showToast(`Caching ${story.domain ?? 'article'}...`);
+      const syncStore = useSyncStore.getState();
+      const baseProgress = story.comments_cached === 1 ? 0.45 : 0.12;
+      syncStore.setStoryCacheProgress(story.id, baseProgress);
       void extractAndStoreArticle(
         story.id,
         story.url,
@@ -301,15 +304,23 @@ export default function FeedScreen() {
           imageCaching: settings.imageCaching,
           perArticleMaxBytes: settings.perArticleMaxMb * 1024 * 1024,
           timeoutMs: settings.requestTimeoutSec * 1000,
+          onProgress: (p) =>
+            useSyncStore
+              .getState()
+              .setStoryCacheProgress(story.id, baseProgress + p * (0.98 - baseProgress)),
         },
         getSharedFileStorage()
-      ).then((res) => {
-        if (res.status === 'cached') {
-          showToast('Article cached offline');
-        } else {
-          showToast(res.error_message ?? 'Article download failed');
-        }
-      });
+      )
+        .then((res) => {
+          if (res.status === 'cached') {
+            showToast('Article cached offline');
+          } else {
+            showToast(res.error_message ?? 'Article download failed');
+          }
+        })
+        .finally(() => {
+          useSyncStore.getState().clearStoryCacheProgress(story.id);
+        });
     },
     [isEffectivelyOnline, settings, showToast]
   );

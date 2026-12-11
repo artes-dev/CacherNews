@@ -70,6 +70,8 @@ export default function ReaderScreen() {
         return;
       }
       setDownloadingArticle(true);
+      const baseProgress = target.comments_cached === 1 ? 0.45 : 0.12;
+      useSyncStore.getState().setStoryCacheProgress(targetId, baseProgress);
       try {
         const res = await extractAndStoreArticle(
           targetId,
@@ -79,6 +81,10 @@ export default function ReaderScreen() {
             imageCaching: settings.imageCaching,
             perArticleMaxBytes: settings.perArticleMaxMb * 1024 * 1024,
             timeoutMs: settings.requestTimeoutSec * 1000,
+            onProgress: (p) =>
+              useSyncStore
+                .getState()
+                .setStoryCacheProgress(targetId, baseProgress + p * (0.98 - baseProgress)),
           },
           getSharedFileStorage()
         );
@@ -88,6 +94,7 @@ export default function ReaderScreen() {
           showToast(res.error_message ?? 'Article download failed');
         }
       } finally {
+        useSyncStore.getState().clearStoryCacheProgress(targetId);
         setDownloadingArticle(false);
       }
     },

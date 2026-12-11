@@ -688,13 +688,31 @@ describe('Rolling Sync & Flight Sync Orchestrators', () => {
           })
         );
 
-        const summary = await startFlightSync(makeDeps(), 100, ['top']);
+        const progressEvents: Array<{ storyId: number; progress: number | null }> = [];
+        const summary = await startFlightSync(
+          makeDeps({
+            onStoryProgress: (storyId, progress) => {
+              progressEvents.push({ storyId, progress });
+            },
+          }),
+          100,
+          ['top']
+        );
         expect(summary.status).toBe('completed');
         expect(summary.threads).toBe(1);
         expect(summary.articlesCached).toBe(1);
         expect(startSpy).toHaveBeenCalledTimes(1);
         expect(updateSpy).toHaveBeenCalled();
         expect(stopSpy).toHaveBeenCalled();
+
+        const storyEvents = progressEvents.filter((e) => e.storyId === 801);
+        const numericValues = storyEvents
+          .map((e) => e.progress)
+          .filter((p): p is number => typeof p === 'number');
+        expect(numericValues.length).toBeGreaterThanOrEqual(4);
+        expect(Math.min(...numericValues)).toBeGreaterThan(0);
+        expect(Math.max(...numericValues)).toBeGreaterThanOrEqual(0.9);
+        expect(storyEvents[storyEvents.length - 1]?.progress).toBeNull();
       } finally {
         delete (NativeModules as Record<string, unknown>).FlightSyncService;
       }
