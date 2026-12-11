@@ -10,6 +10,11 @@ import type { DbExecutor, FeedType, SyncJobRecord } from '../db/types';
 import { AbortError, runWithConcurrency } from '../utils/concurrencyPool';
 import { extractDomain, normalizeUrl } from '../utils/urlNormalizer';
 import { extractAndStoreArticle } from './articleExtractor';
+import {
+  startFlightForegroundService,
+  stopFlightForegroundService,
+  updateFlightForegroundService,
+} from './foregroundSyncService';
 import { stopRollingArticleCache } from './rollingSync';
 import {
   isNetworkOnline,
@@ -74,6 +79,10 @@ interface ActiveFlightRun {
 }
 
 let activeRun: ActiveFlightRun | null = null;
+
+export function isFlightSyncRunning(): boolean {
+  return activeRun !== null;
+}
 
 export function getActiveFlightSyncJobId(): string | null {
   return activeRun && activeRun.jobId !== 'pending' ? activeRun.jobId : null;
@@ -190,6 +199,77 @@ async function fetchPhase1Thread(storyId: number, timeoutMs: number, signal: Abo
   }
 }
 
+function formatJobNotification(job: SyncJobRecord): {
+  title: string;
+  text: string;
+  progress: number;
+  max: number;
+} {
+  const mb = (job.bytes_downloaded / (1024 * 1024)).toFixed(1);
+  if (job.stage === 'websites') {
+    const done = job.completed_articles + job.failed_articles + job.skipped_articles;
+    const total = Math.max(job.total_articles, done);
+    return {
+      title: 'CacherNews Flight Sync',
+      text: `Downloading articles (${done}/${total}) • ${mb} MB`,
+      progress: done,
+      max: total,
+    };
+  }
+  const done = job.completed_stories;
+  const total = Math.max(job.total_stories, job.target_count);
+  return {
+    title: 'CacherNews Flight Sync',
+    text:
+      job.stage === 'stories'
+        ? `Fetching story list (${job.target_count} threads)...`
+        : `Caching stories & comments (${done}/${total})`,
+    progress: done,
+    max: total,
+  };
+}
+
+async function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) throw new AbortError();
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new AbortError());
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchPhase1ThreadWithRetry(
+  storyId: number,
+  timeoutMs: number,
+  phase1ItemTimeoutMs: number,
+  parentSignal: AbortSignal
+) {
+  try {
+    return await runWithItemDeadline(
+      (itemSignal) => fetchPhase1Thread(storyId, timeoutMs, itemSignal),
+      phase1ItemTimeoutMs,
+      parentSignal
+    );
+  } catch (err) {
+    if (parentSignal.aborted || err instanceof AbortError) {
+      throw new AbortError();
+    }
+    // Brief backoff retry once for transient network hiccups before marking Phase 1 failed
+    await sleepWithAbort(1200, parentSignal);
+    return await runWithItemDeadline(
+      (itemSignal) => fetchPhase1Thread(storyId, timeoutMs, itemSignal),
+      phase1ItemTimeoutMs,
+      parentSignal
+    );
+  }
+}
+
 async function executeFlightJob(
   deps: SyncRuntimeDeps,
   runState: ActiveFlightRun,
@@ -201,15 +281,30 @@ async function executeFlightJob(
   const timeoutMs = (settings.requestTimeoutSec ?? 12) * 1000;
   let storageCapReached = false;
 
-  const emitLatest = async (): Promise<SyncJobRecord> => {
+  const emitLatest = async (forceNotification = false): Promise<SyncJobRecord> => {
     const job = await syncJobsRepo.getJobById(jobId, db);
     if (!job) throw new Error(`Sync job ${jobId} disappeared`);
     deps.onProgress?.(job);
+    const notif = formatJobNotification(job);
+    void updateFlightForegroundService(
+      notif.title,
+      notif.text,
+      notif.progress,
+      notif.max,
+      forceNotification
+    );
     return job;
   };
 
   try {
     let job = await syncCountersFromItems(jobId, db);
+    const initialNotif = formatJobNotification(job);
+    await startFlightForegroundService(
+      initialNotif.title,
+      initialNotif.text,
+      initialNotif.progress,
+      initialNotif.max
+    );
     deps.onProgress?.(job);
 
     if (job.total_stories === 0) {
@@ -260,7 +355,7 @@ async function executeFlightJob(
     const pendingPhase1 = await syncJobsRepo.getPendingPhase1Items(jobId, db);
     if (pendingPhase1.length > 0) {
       await syncJobsRepo.updateJobProgress(jobId, { stage: 'comments' }, db);
-      await emitLatest();
+      await emitLatest(true);
 
       let completedStories = job.completed_stories;
       const phase1ItemTimeoutMs = Math.max(25_000, timeoutMs * 2 + 5_000);
@@ -270,8 +365,9 @@ async function executeFlightJob(
         async (item) => {
           if (signal.aborted) throw new AbortError();
           try {
-            const payload = await runWithItemDeadline(
-              (itemSignal) => fetchPhase1Thread(item.story_id, timeoutMs, itemSignal),
+            const payload = await fetchPhase1ThreadWithRetry(
+              item.story_id,
+              timeoutMs,
               phase1ItemTimeoutMs,
               signal
             );
@@ -367,7 +463,7 @@ async function executeFlightJob(
     // Phase 2: External Article Downloads
     const pendingPhase2 = await syncJobsRepo.getPendingPhase2Items(jobId, db);
     await syncJobsRepo.updateJobProgress(jobId, { stage: 'websites' }, db);
-    job = await emitLatest();
+    job = await emitLatest(true);
 
     if (pendingPhase2.length > 0) {
       const extractorOptions: ExtractorOptions = {
@@ -600,8 +696,10 @@ async function executeFlightJob(
       },
       db
     );
-    await emitLatest();
+    await emitLatest(true);
     throw err;
+  } finally {
+    await stopFlightForegroundService();
   }
 }
 
@@ -633,6 +731,14 @@ export async function startFlightSync(
     try {
       await ensureOnlineForFlightSync(deps);
       if (controller.signal.aborted) throw new AbortError();
+
+      // Start the Android Foreground Service immediately while the app is still in the foreground
+      await startFlightForegroundService(
+        'CacherNews Flight Sync',
+        `Fetching story list (${count} threads)...`,
+        0,
+        count
+      );
 
       const settings = deps.getSettings();
       const timeoutMs = (settings.requestTimeoutSec ?? 12) * 1000;
@@ -721,6 +827,7 @@ export async function startFlightSync(
       }
       throw err;
     } finally {
+      await stopFlightForegroundService();
       if (activeRun === runState) {
         activeRun = null;
       }
@@ -807,6 +914,7 @@ export async function resumeFlightSync(
       await syncJobsRepo.setJobStatus(job.id, 'running', null, db);
       return await executeFlightJob(deps, runState, db);
     } finally {
+      await stopFlightForegroundService();
       if (activeRun === runState) {
         activeRun = null;
       }
@@ -865,6 +973,7 @@ export async function retryFailedFlightSync(
 
       return await executeFlightJob(deps, runState, db);
     } finally {
+      await stopFlightForegroundService();
       if (activeRun === runState) {
         activeRun = null;
       }

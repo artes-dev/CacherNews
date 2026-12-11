@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NativeModules } from 'react-native';
 import {
   articlesRepo,
   closeDb,
@@ -561,6 +562,73 @@ describe('Rolling Sync & Flight Sync Orchestrators', () => {
       expect(summary.articlesCached).toBe(0);
       expect(summary.skipped).toBe(1);
       expect(toasts.some((t) => t.includes('Storage cap reached'))).toBe(true);
+    });
+
+    it('starts, updates, and stops the Android foreground service across Flight Sync phases', async () => {
+      const startSpy = vi.fn(async () => true);
+      const updateSpy = vi.fn(async () => true);
+      const stopSpy = vi.fn(async () => true);
+      (NativeModules as Record<string, unknown>).FlightSyncService = {
+        start: startSpy,
+        update: updateSpy,
+        stop: stopSpy,
+      };
+
+      try {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async (input: string | URL | Request) => {
+            const url = String(input);
+            if (url.endsWith('/topstories.json')) return jsonResponse([801]);
+            if (url.endsWith('/item/801.json')) {
+              return jsonResponse({
+                id: 801,
+                type: 'story',
+                by: 'alice',
+                title: 'Foreground Story',
+                url: 'https://fgs.example/801',
+                score: 12,
+                descendants: 0,
+                time: 500,
+              });
+            }
+            if (url.endsWith('/items/801')) {
+              return jsonResponse({
+                id: 801,
+                created_at_i: 500,
+                type: 'story',
+                author: 'alice',
+                title: 'Foreground Story',
+                url: 'https://fgs.example/801',
+                text: null,
+                points: 12,
+                parent_id: null,
+                story_id: 801,
+                children: [],
+              });
+            }
+            if (url === 'https://fgs.example/801') {
+              return htmlResponse(
+                '<html><head><title>FGS</title></head><body><article><h1>FGS</h1><p>' +
+                  'Background download body text kept alive by foreground service. '.repeat(10) +
+                  '</p></article></body></html>',
+                url
+              );
+            }
+            return jsonResponse({}, 404);
+          })
+        );
+
+        const summary = await startFlightSync(makeDeps(), 100, ['top']);
+        expect(summary.status).toBe('completed');
+        expect(summary.threads).toBe(1);
+        expect(summary.articlesCached).toBe(1);
+        expect(startSpy).toHaveBeenCalledTimes(1);
+        expect(updateSpy).toHaveBeenCalled();
+        expect(stopSpy).toHaveBeenCalled();
+      } finally {
+        delete (NativeModules as Record<string, unknown>).FlightSyncService;
+      }
     });
   });
 });

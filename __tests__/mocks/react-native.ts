@@ -51,6 +51,21 @@ export const Alert = {
   alert: () => {},
 };
 
+export const NativeModules: Record<string, unknown> = {};
+
+export const PermissionsAndroid = {
+  PERMISSIONS: {
+    POST_NOTIFICATIONS: 'android.permission.POST_NOTIFICATIONS',
+  },
+  RESULTS: {
+    GRANTED: 'granted',
+    DENIED: 'denied',
+    NEVER_ASK_AGAIN: 'never_ask_again',
+  },
+  check: async () => true,
+  request: async () => 'granted',
+};
+
 export const View = 'View';
 export const Text = 'Text';
 export const Pressable = 'Pressable';

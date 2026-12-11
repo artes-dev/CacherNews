@@ -16,6 +16,7 @@ import { useSessionStore } from '@/store/sessionStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, useSyncStore } from '@/store/syncStore';
 import { registerBackgroundSyncTask } from '@/sync/backgroundTask';
+import { isFlightSyncRunning, resumeFlightSync } from '@/sync/flightSync';
 import { flushOutbox } from '@/sync/outboxFlusher';
 import { runRollingArticleCache, runRollingSync } from '@/sync/rollingSync';
 import { isEffectivelyOnline } from '@/sync/types';
@@ -84,13 +85,18 @@ export default function RootLayout() {
       prevNetTypeRef.current = net.type;
       if (online) {
         void flushOutbox(deps).catch(() => {});
-        void runRollingSync(deps)
-          .then((res) => {
-            if (!res.skipped) {
-              void runRollingArticleCache(deps).catch(() => {});
-            }
-          })
-          .catch(() => {});
+        const activeJob = useSyncStore.getState().activeFlightJob;
+        if (activeJob && activeJob.status === 'running' && !isFlightSyncRunning()) {
+          void resumeFlightSync(deps, activeJob.id).catch(() => {});
+        } else {
+          void runRollingSync(deps)
+            .then((res) => {
+              if (!res.skipped) {
+                void runRollingArticleCache(deps).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
       }
     };
 
