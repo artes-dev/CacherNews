@@ -27,6 +27,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.ACCESS_NETWORK_STATE',
       'android.permission.RECEIVE_BOOT_COMPLETED',
       'android.permission.WAKE_LOCK',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+      'android.permission.POST_NOTIFICATIONS',
     ],
   },
   experiments: {
@@ -38,6 +41,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-secure-store', { configureAndroidBackup: false }],
     'expo-background-fetch',
     './plugins/withFoldableAndroid',
+    './plugins/withFlightSyncForegroundService',
     './plugins/withAndroidReleaseSigning',
   ],
 });
