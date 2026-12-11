@@ -300,6 +300,8 @@ export default function OutboxScreen() {
       <FlashList
         data={items}
         keyExtractor={(entry) => String(entry.item.id)}
+        maintainVisibleContentPosition={{ disabled: true }}
+        drawDistance={600}
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Ionicons name="checkmark-done-circle-outline" size={40} color={theme.textMuted} />

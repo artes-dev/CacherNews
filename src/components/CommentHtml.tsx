@@ -1,6 +1,6 @@
 import * as WebBrowser from 'expo-web-browser';
 import React, { useMemo } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { storiesRepo } from '@/db/repositories';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useTheme } from '@/hooks/useTheme';
@@ -14,7 +14,10 @@ export interface CommentHtmlProps {
   onOpenCachedArticle?: (storyId: number) => void;
 }
 
-export function CommentHtml({
+// Android Text `selectable` inside recycled FlashList cells triggers native focus/scroll jumps.
+const ALLOW_NATIVE_SELECTABLE = Platform.OS === 'ios';
+
+export const CommentHtml = React.memo(function CommentHtml({
   html,
   dimmed = false,
   onOpenCachedStory,
@@ -116,7 +119,7 @@ export function CommentHtml({
           return (
             <Text
               key={`p-${idx}`}
-              selectable
+              selectable={ALLOW_NATIVE_SELECTABLE}
               style={{
                 color: textColor,
                 fontSize: type.sizes.body,
@@ -143,7 +146,7 @@ export function CommentHtml({
               ]}
             >
               <Text
-                selectable
+                selectable={ALLOW_NATIVE_SELECTABLE}
                 style={{
                   color: theme.textSecondary,
                   fontSize: type.sizes.body,
@@ -172,7 +175,7 @@ export function CommentHtml({
             ]}
           >
             <Text
-              selectable
+              selectable={ALLOW_NATIVE_SELECTABLE}
               style={{
                 color: theme.textPrimary,
                 fontFamily: type.nativeMonoFontFamily,
@@ -187,7 +190,7 @@ export function CommentHtml({
       })}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

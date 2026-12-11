@@ -41,7 +41,7 @@ export interface StoryCardProps {
   onLongPress?: (story: StoryWithStatus) => void;
 }
 
-export function StoryCard({
+export const StoryCard = React.memo(function StoryCard({
   story,
   rank,
   isSelected = false,
@@ -498,7 +498,7 @@ export function StoryCard({
       </GestureDetector>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   swipeContainer: {

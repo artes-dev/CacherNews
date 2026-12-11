@@ -197,6 +197,12 @@ export interface CommentTreeProps {
   onOpenCachedArticle?: (storyId: number) => void;
 }
 
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 20 };
+
+const keyExtractorComment = (item: FlattenedCommentNode) => String(item.comment.id);
+const getCommentItemType = (item: FlattenedCommentNode) =>
+  item.isCollapsed ? 'collapsed' : 'expanded';
+
 export function CommentTree({
   storyId,
   storyAuthor,
@@ -228,10 +234,10 @@ export function CommentTree({
       ? computeCollapsedIdsForDepth(comments, defaultCollapseDepth)
       : new Set<number>()
   );
-  const [currentVisibleIndex, setCurrentVisibleIndex] = useState(0);
+  const currentVisibleIndexRef = useRef(0);
 
   useEffect(() => {
-    setCurrentVisibleIndex(0);
+    currentVisibleIndexRef.current = 0;
   }, [storyId]);
 
   useEffect(() => {
@@ -280,30 +286,31 @@ export function CommentTree({
     (direction: 'prev' | 'next') => {
       if (rootIndices.length === 0) return;
 
+      const currentIdx = currentVisibleIndexRef.current;
       let targetIndex = rootIndices[0]!;
       if (direction === 'next') {
-        const nextRoot = rootIndices.find((idx) => idx > currentVisibleIndex);
+        const nextRoot = rootIndices.find((idx) => idx > currentIdx);
         targetIndex = nextRoot ?? rootIndices[rootIndices.length - 1]!;
       } else {
-        const prevRoots = rootIndices.filter((idx) => idx < currentVisibleIndex);
+        const prevRoots = rootIndices.filter((idx) => idx < currentIdx);
         targetIndex = prevRoots.length > 0 ? prevRoots[prevRoots.length - 1]! : rootIndices[0]!;
       }
 
-      setCurrentVisibleIndex(targetIndex);
+      currentVisibleIndexRef.current = targetIndex;
       void listRef.current?.scrollToIndex({
         index: targetIndex,
         animated: true,
         viewPosition: 0,
       });
     },
-    [rootIndices, currentVisibleIndex]
+    [rootIndices]
   );
 
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
       const first = viewableItems.find((v) => typeof v.index === 'number');
       if (first && typeof first.index === 'number') {
-        setCurrentVisibleIndex(first.index);
+        currentVisibleIndexRef.current = first.index;
       }
     }
   ).current;
@@ -600,12 +607,15 @@ export function CommentTree({
       <FlashList
         ref={listRef}
         data={flattenedNodes}
-        keyExtractor={(item) => String(item.comment.id)}
+        keyExtractor={keyExtractorComment}
+        getItemType={getCommentItemType}
         renderItem={renderItem}
         ListHeaderComponent={listHeaderComponent}
         ListEmptyComponent={listEmptyComponent}
+        maintainVisibleContentPosition={{ disabled: true }}
+        drawDistance={900}
         onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={{ itemVisiblePercentThreshold: 20 }}
+        viewabilityConfig={VIEWABILITY_CONFIG}
         contentContainerStyle={styles.listContent}
       />
 

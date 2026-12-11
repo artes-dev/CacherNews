@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -54,6 +54,56 @@ interface ReplyTarget {
   isStory: boolean;
 }
 
+const ALLOW_NATIVE_SELECTABLE = Platform.OS === 'ios';
+
+function areStoryRecordsEqual(a: StoryWithStatus | null, b: StoryWithStatus | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.title === b.title &&
+    a.url === b.url &&
+    a.domain === b.domain &&
+    a.text === b.text &&
+    a.author === b.author &&
+    a.score === b.score &&
+    a.time === b.time &&
+    a.descendants === b.descendants &&
+    a.comments_cached === b.comments_cached &&
+    a.article_status === b.article_status &&
+    a.article_error === b.article_error &&
+    a.is_read === b.is_read &&
+    a.is_bookmarked === b.is_bookmarked &&
+    a.is_upvoted === b.is_upvoted
+  );
+}
+
+function areCommentListsEqual(prev: CommentRecord[], next: CommentRecord[]): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    if (
+      a.id !== b.id ||
+      a.parent_id !== b.parent_id ||
+      a.author !== b.author ||
+      a.text !== b.text ||
+      a.time !== b.time ||
+      a.depth !== b.depth ||
+      a.position !== b.position ||
+      a.is_deleted !== b.is_deleted ||
+      a.is_dead !== b.is_dead ||
+      a.is_upvoted !== b.is_upvoted ||
+      a.is_pending !== b.is_pending ||
+      a.outbox_id !== b.outbox_id
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function StoryDetailPane({
   storyId,
   embedded = false,
@@ -99,8 +149,8 @@ export function StoryDetailPane({
         storiesRepo.getStoryById(storyId),
         commentsRepo.getCommentsForStory(storyId),
       ]);
-      setStory(loadedStory);
-      setComments(loadedComments);
+      setStory((prev) => (areStoryRecordsEqual(prev, loadedStory) ? prev : loadedStory));
+      setComments((prev) => (areCommentListsEqual(prev, loadedComments) ? prev : loadedComments));
     } catch {
       // Keep existing state on transient error
     } finally {
@@ -215,7 +265,7 @@ export function StoryDetailPane({
     [router]
   );
 
-  const handleUpvoteStory = async () => {
+  const handleUpvoteStory = useCallback(async () => {
     if (!story) return;
     if (!isAuthenticated) {
       promptSignIn('upvote stories');
@@ -233,38 +283,40 @@ export function StoryDetailPane({
     } else {
       showToast('Upvoted');
     }
-  };
+  }, [story, isAuthenticated, promptSignIn, showToast, isEffectivelyOnline]);
 
   const handleUpvoteComment = useCallback(
-    async (comment: CommentRecord) => {
-      if (!isAuthenticated) {
-        promptSignIn('upvote comments');
-        return;
-      }
-      if (comment.is_upvoted === 1) {
-        showToast('Already upvoted');
-        return;
-      }
-      const res = await queueVote(storyId, comment.id, buildSyncRuntimeDeps());
-      if (res.duplicate) {
-        showToast('Vote already queued in Outbox');
-      } else if (!isEffectivelyOnline) {
-        showToast('Queued • Will post when online');
-      } else {
-        showToast('Comment upvoted');
-      }
+    (comment: CommentRecord) => {
+      void (async () => {
+        if (!isAuthenticated) {
+          promptSignIn('upvote comments');
+          return;
+        }
+        if (comment.is_upvoted === 1) {
+          showToast('Already upvoted');
+          return;
+        }
+        const res = await queueVote(storyId, comment.id, buildSyncRuntimeDeps());
+        if (res.duplicate) {
+          showToast('Vote already queued in Outbox');
+        } else if (!isEffectivelyOnline) {
+          showToast('Queued • Will post when online');
+        } else {
+          showToast('Comment upvoted');
+        }
+      })();
     },
     [isAuthenticated, promptSignIn, storyId, isEffectivelyOnline, showToast]
   );
 
-  const handleOpenReplyToStory = () => {
+  const handleOpenReplyToStory = useCallback(() => {
     if (!story) return;
     if (!isAuthenticated) {
       promptSignIn('reply to stories');
       return;
     }
     setReplyTarget({ id: story.id, author: story.author, isStory: true });
-  };
+  }, [story, isAuthenticated, promptSignIn]);
 
   const handleReplyComment = useCallback(
     (comment: CommentRecord) => {
@@ -402,13 +454,13 @@ export function StoryDetailPane({
     [showToast]
   );
 
-  const handleToggleBookmark = async () => {
+  const handleToggleBookmark = useCallback(async () => {
     if (!story) return;
     const next = await storiesRepo.toggleBookmark(story.id);
     showToast(next ? 'Saved to bookmarks' : 'Removed from bookmarks');
-  };
+  }, [story, showToast]);
 
-  const handleHideStory = () => {
+  const handleHideStory = useCallback(() => {
     if (!story) return;
     Alert.alert('Hide Story', 'Hide this story from your feeds?', [
       { text: 'Cancel', style: 'cancel' },
@@ -428,9 +480,9 @@ export function StoryDetailPane({
         },
       },
     ]);
-  };
+  }, [story, showToast, embedded, onStoryHidden, router]);
 
-  const handleOpenInBrowser = async () => {
+  const handleOpenInBrowser = useCallback(async () => {
     if (!story?.url) return;
     if (!isEffectivelyOnline) {
       showToast('Offline — open cached article instead');
@@ -443,7 +495,7 @@ export function StoryDetailPane({
         Alert.alert('Unable to Open URL', story.url ?? '');
       });
     }
-  };
+  }, [story?.url, isEffectivelyOnline, showToast]);
 
   const handleDownloadArticle = useCallback(
     async (targetStoryId: number) => {
@@ -543,7 +595,7 @@ export function StoryDetailPane({
 
   const currentDraft = replyTarget ? draftComments[replyTarget.id] ?? '' : '';
 
-  const renderOpHeader = () => {
+  const opHeaderElement = useMemo(() => {
     if (!story) return null;
     return (
       <View
@@ -553,7 +605,7 @@ export function StoryDetailPane({
         ]}
       >
         <Text
-          selectable
+          selectable={ALLOW_NATIVE_SELECTABLE}
           style={{
             color: theme.textPrimary,
             fontSize: type.sizes.title,
@@ -744,7 +796,45 @@ export function StoryDetailPane({
         </View>
       </View>
     );
-  };
+  }, [
+    story,
+    theme,
+    type,
+    openUser,
+    openCachedStory,
+    openCachedArticle,
+    handleUpvoteStory,
+    handleOpenReplyToStory,
+    handleToggleBookmark,
+    setActiveDetailTab,
+    handleDownloadArticle,
+    downloadingArticle,
+    isEffectivelyOnline,
+    handleOpenInBrowser,
+    handleHideStory,
+  ]);
+
+  const emptySplitCommentsElement = useMemo(
+    () => (
+      <View style={styles.emptyComments}>
+        <Text style={{ color: theme.textMuted, fontSize: type.sizes.meta }}>
+          {refreshingThread ? 'Loading comments...' : 'No comments cached yet.'}
+        </Text>
+      </View>
+    ),
+    [theme.textMuted, type.sizes.meta, refreshingThread]
+  );
+
+  const emptyCommentsElement = useMemo(
+    () => (
+      <View style={styles.emptyComments}>
+        <Text style={{ color: theme.textMuted, fontSize: type.sizes.meta }}>
+          {refreshingThread ? 'Loading comments...' : 'No comments yet.'}
+        </Text>
+      </View>
+    ),
+    [theme.textMuted, type.sizes.meta, refreshingThread]
+  );
 
   return (
     <KeyboardAvoidingView
@@ -934,17 +1024,9 @@ export function StoryDetailPane({
               storyId={story.id}
               storyAuthor={story.author}
               comments={comments}
-              listHeaderComponent={renderOpHeader()}
-              listEmptyComponent={
-                <View style={styles.emptyComments}>
-                  <Text style={{ color: theme.textMuted, fontSize: type.sizes.meta }}>
-                    {refreshingThread ? 'Loading comments...' : 'No comments cached yet.'}
-                  </Text>
-                </View>
-              }
-              onUpvoteComment={(c) => {
-                void handleUpvoteComment(c);
-              }}
+              listHeaderComponent={opHeaderElement}
+              listEmptyComponent={emptySplitCommentsElement}
+              onUpvoteComment={handleUpvoteComment}
               onReplyComment={handleReplyComment}
               onEditPendingComment={handleEditPendingComment}
               onDeletePendingComment={handleDeletePendingComment}
@@ -971,17 +1053,9 @@ export function StoryDetailPane({
           storyId={story.id}
           storyAuthor={story.author}
           comments={comments}
-          listHeaderComponent={renderOpHeader()}
-          listEmptyComponent={
-            <View style={styles.emptyComments}>
-              <Text style={{ color: theme.textMuted, fontSize: type.sizes.meta }}>
-                {refreshingThread ? 'Loading comments...' : 'No comments yet.'}
-              </Text>
-            </View>
-          }
-          onUpvoteComment={(c) => {
-            void handleUpvoteComment(c);
-          }}
+          listHeaderComponent={opHeaderElement}
+          listEmptyComponent={emptyCommentsElement}
+          onUpvoteComment={handleUpvoteComment}
           onReplyComment={handleReplyComment}
           onEditPendingComment={handleEditPendingComment}
           onDeletePendingComment={handleDeletePendingComment}

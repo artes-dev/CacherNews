@@ -305,6 +305,8 @@ export default function SearchScreen() {
       <FlashList
         data={displayedItems}
         keyExtractor={(item) => item.key}
+        maintainVisibleContentPosition={{ disabled: true }}
+        drawDistance={600}
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Ionicons name="search-outline" size={38} color={theme.textMuted} />

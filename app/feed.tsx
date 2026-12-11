@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -50,6 +50,47 @@ const FEED_TABS: ReadonlyArray<{ id: NavigationFeed; label: string }> = [
 function isStandardFeed(feed: NavigationFeed): feed is FeedType {
   return feed !== 'saved' && feed !== 'offline';
 }
+
+function areStoriesEqual(a: StoryWithStatus, b: StoryWithStatus): boolean {
+  return (
+    a.id === b.id &&
+    a.rank === b.rank &&
+    a.title === b.title &&
+    a.score === b.score &&
+    a.descendants === b.descendants &&
+    a.is_read === b.is_read &&
+    a.is_bookmarked === b.is_bookmarked &&
+    a.is_upvoted === b.is_upvoted &&
+    a.comments_cached === b.comments_cached &&
+    a.article_status === b.article_status &&
+    a.article_read_time === b.article_read_time &&
+    a.article_error === b.article_error
+  );
+}
+
+function mergeStoriesPreservingIdentity(
+  prev: StoryWithStatus[],
+  next: StoryWithStatus[]
+): StoryWithStatus[] {
+  if (prev.length === 0) return next;
+  const prevById = new Map<number, StoryWithStatus>();
+  for (const s of prev) {
+    prevById.set(s.id, s);
+  }
+  let anyChanged = prev.length !== next.length;
+  const merged = next.map((row, idx) => {
+    const old = prevById.get(row.id);
+    if (old && areStoriesEqual(old, row)) {
+      if (prev[idx] !== old) anyChanged = true;
+      return old;
+    }
+    anyChanged = true;
+    return row;
+  });
+  return anyChanged ? merged : prev;
+}
+
+const storyKeyExtractor = (item: StoryWithStatus) => String(item.id);
 
 export default function FeedScreen() {
   const router = useRouter();
@@ -100,7 +141,7 @@ export default function FeedScreen() {
       } else {
         rows = await storiesRepo.getFeedStories(activeFeed);
       }
-      setStories(rows);
+      setStories((prev) => mergeStoriesPreservingIdentity(prev, rows));
     } catch {
       // Keep current stories if DB read fails transiently
     }
@@ -125,8 +166,16 @@ export default function FeedScreen() {
 
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastReloadAtRef = useRef(0);
+  const isScrollingRef = useRef(false);
+  const pendingReloadAfterScrollRef = useRef(false);
+  const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scheduleStoryReload = useCallback(() => {
+    if (isScrollingRef.current) {
+      pendingReloadAfterScrollRef.current = true;
+      return;
+    }
+
     const now = Date.now();
     // Leading-edge immediate reload for first-screen eagerness, coalescing rapid bursts (200ms)
     if (now - lastReloadAtRef.current >= 200) {
@@ -142,15 +191,59 @@ export default function FeedScreen() {
     if (reloadTimerRef.current) return;
     reloadTimerRef.current = setTimeout(() => {
       reloadTimerRef.current = null;
+      if (isScrollingRef.current) {
+        pendingReloadAfterScrollRef.current = true;
+        return;
+      }
       lastReloadAtRef.current = Date.now();
       void loadStories();
     }, 200);
   }, [loadStories]);
 
+  const flushPendingReloadAfterScroll = useCallback(() => {
+    isScrollingRef.current = false;
+    if (scrollSettleTimerRef.current) {
+      clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+    if (pendingReloadAfterScrollRef.current) {
+      pendingReloadAfterScrollRef.current = false;
+      lastReloadAtRef.current = Date.now();
+      void loadStories();
+    }
+  }, [loadStories]);
+
+  const handleScrollBeginDrag = useCallback(() => {
+    isScrollingRef.current = true;
+    if (scrollSettleTimerRef.current) {
+      clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const handleMomentumScrollBegin = useCallback(() => {
+    isScrollingRef.current = true;
+    if (scrollSettleTimerRef.current) {
+      clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+  }, []);
+
+  const handleScrollEndDrag = useCallback(() => {
+    // If no momentum fling follows, settle shortly after finger lift
+    if (scrollSettleTimerRef.current) {
+      clearTimeout(scrollSettleTimerRef.current);
+    }
+    scrollSettleTimerRef.current = setTimeout(flushPendingReloadAfterScroll, 180);
+  }, [flushPendingReloadAfterScroll]);
+
   useEffect(() => {
     return () => {
       if (reloadTimerRef.current) {
         clearTimeout(reloadTimerRef.current);
+      }
+      if (scrollSettleTimerRef.current) {
+        clearTimeout(scrollSettleTimerRef.current);
       }
     };
   }, []);
@@ -443,6 +536,56 @@ export default function FeedScreen() {
 
   const isNarrowMaster = layout.isDualPane && layout.masterWidth < 360;
 
+  const effectiveSelectedStoryId = layout.isDualPane ? selectedStoryId : null;
+
+  const listExtraData = useMemo(
+    () => ({
+      selectedStoryId: effectiveSelectedStoryId,
+      themeId: theme.id,
+      accentId: theme.accentId,
+      scale: type.scale,
+      density: settings.listDensity,
+    }),
+    [effectiveSelectedStoryId, theme.id, theme.accentId, type.scale, settings.listDensity]
+  );
+
+  const flightSyncFeeds = useMemo(
+    () => (activeFeed !== 'top' && isStandardFeed(activeFeed) ? [activeFeed] : undefined),
+    [activeFeed]
+  );
+
+  const listHeaderElement = useMemo(
+    () => <FlightSyncBar feeds={flightSyncFeeds} />,
+    [flightSyncFeeds]
+  );
+
+  const renderStoryItem = useCallback(
+    ({ item, index }: { item: StoryWithStatus; index: number }) => (
+      <StoryCard
+        story={item}
+        rank={item.rank ?? index + 1}
+        isSelected={effectiveSelectedStoryId === item.id}
+        onPress={handlePressStory}
+        onOpenComments={handleOpenComments}
+        onOpenUser={handleOpenUser}
+        onToggleBookmark={handleToggleBookmark}
+        onToggleRead={handleToggleRead}
+        onDownloadArticle={handleDownloadArticle}
+        onLongPress={handleLongPressStory}
+      />
+    ),
+    [
+      effectiveSelectedStoryId,
+      handlePressStory,
+      handleOpenComments,
+      handleOpenUser,
+      handleToggleBookmark,
+      handleToggleRead,
+      handleDownloadArticle,
+      handleLongPressStory,
+    ]
+  );
+
   const renderMasterFeed = () => (
     <View style={[styles.masterContainer, { backgroundColor: theme.canvas }]}>
       {/* Top Navigation Chrome */}
@@ -567,21 +710,15 @@ export default function FeedScreen() {
       {/* Story List with FlightSyncBar header */}
       <FlashList
         data={stories}
-        keyExtractor={(item) => String(item.id)}
-        extraData={{
-          selectedStoryId: layout.isDualPane ? selectedStoryId : null,
-          themeId: theme.id,
-          accentId: theme.accentId,
-          scale: type.scale,
-          density: settings.listDensity,
-        }}
-        ListHeaderComponent={
-          <FlightSyncBar
-            feeds={
-              activeFeed !== 'top' && isStandardFeed(activeFeed) ? [activeFeed] : undefined
-            }
-          />
-        }
+        keyExtractor={storyKeyExtractor}
+        extraData={listExtraData}
+        maintainVisibleContentPosition={{ disabled: true }}
+        drawDistance={800}
+        onScrollBeginDrag={handleScrollBeginDrag}
+        onScrollEndDrag={handleScrollEndDrag}
+        onMomentumScrollBegin={handleMomentumScrollBegin}
+        onMomentumScrollEnd={flushPendingReloadAfterScroll}
+        ListHeaderComponent={listHeaderElement}
         ListEmptyComponent={
           <View style={styles.emptyState}>
             {activeFeed !== 'saved' && activeFeed !== 'offline' && isRollingSyncing ? (
@@ -659,20 +796,7 @@ export default function FeedScreen() {
             )}
           </View>
         }
-        renderItem={({ item, index }) => (
-          <StoryCard
-            story={item}
-            rank={item.rank ?? index + 1}
-            isSelected={layout.isDualPane && selectedStoryId === item.id}
-            onPress={handlePressStory}
-            onOpenComments={handleOpenComments}
-            onOpenUser={handleOpenUser}
-            onToggleBookmark={handleToggleBookmark}
-            onToggleRead={handleToggleRead}
-            onDownloadArticle={handleDownloadArticle}
-            onLongPress={handleLongPressStory}
-          />
-        )}
+        renderItem={renderStoryItem}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
