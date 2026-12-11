@@ -149,6 +149,39 @@ export function computeCollapsedIdsForDepth(
   return collapsed;
 }
 
+export interface CollapseToggleMeta {
+  symbol: '[+]' | '[-]';
+  countText: string | null;
+  accessibilityLabel: string;
+}
+
+export function formatCollapseToggleLabel(
+  isCollapsed: boolean,
+  descendantCount: number,
+  author?: string | null
+): CollapseToggleMeta {
+  const who = author ? ` by ${author}` : '';
+  const replyWord = descendantCount === 1 ? 'reply' : 'replies';
+  if (isCollapsed) {
+    return {
+      symbol: '[+]',
+      countText: descendantCount > 0 ? `${descendantCount} ${replyWord}` : null,
+      accessibilityLabel:
+        descendantCount > 0
+          ? `Expand comment${who} and ${descendantCount} ${replyWord}`
+          : `Expand comment${who}`,
+    };
+  }
+  return {
+    symbol: '[-]',
+    countText: null,
+    accessibilityLabel:
+      descendantCount > 0
+        ? `Collapse comment${who} and ${descendantCount} ${replyWord}`
+        : `Collapse comment${who}`,
+  };
+}
+
 export interface CommentTreeProps {
   storyId: number;
   storyAuthor?: string;
@@ -289,6 +322,11 @@ export function CommentTree({
         depth > 0
           ? theme.depthBarColors[(depth - 1) % theme.depthBarColors.length]!
           : 'transparent';
+      const collapseMeta = formatCollapseToggleLabel(
+        isCollapsed,
+        descendantCount,
+        isDeleted ? 'deleted' : comment.author
+      );
 
       return (
         <View
@@ -313,17 +351,13 @@ export function CommentTree({
             />
           )}
 
-          <Pressable
-            onPress={() => toggleCollapse(comment.id)}
-            style={styles.headerRow}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isCollapsed
-                ? `Expand comment by ${comment.author ?? 'deleted'}`
-                : `Collapse comment by ${comment.author ?? 'deleted'}`
-            }
-          >
-            <View style={styles.authorMeta}>
+          <View style={styles.headerRow}>
+            <Pressable
+              onPress={() => toggleCollapse(comment.id)}
+              style={styles.authorMeta}
+              accessibilityRole="button"
+              accessibilityLabel={collapseMeta.accessibilityLabel}
+            >
               <Pressable
                 onPress={() => {
                   if (comment.author && onOpenUser) {
@@ -361,16 +395,62 @@ export function CommentTree({
               <Text style={{ color: theme.textMuted, fontSize: type.sizes.caption }}>
                 {formatRelativeTime(comment.time)}
               </Text>
-            </View>
+            </Pressable>
 
-            {isCollapsed && (
-              <View style={[styles.collapsedPill, { backgroundColor: theme.surfaceSecondary }]}>
-                <Text style={{ color: theme.textSecondary, fontSize: type.sizes.xs, fontWeight: '600' }}>
-                  {descendantCount > 0 ? `(+${descendantCount} replies)` : '(collapsed)'}
+            <View style={styles.collapseControls}>
+              {collapseMeta.countText && (
+                <Pressable
+                  onPress={() => toggleCollapse(comment.id)}
+                  hitSlop={6}
+                  style={[styles.collapsedPill, { backgroundColor: theme.surfaceSecondary }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={collapseMeta.accessibilityLabel}
+                >
+                  <Text
+                    style={{
+                      color: theme.textSecondary,
+                      fontSize: type.sizes.xs,
+                      fontWeight: '600',
+                    }}
+                  >
+                    {collapseMeta.countText}
+                  </Text>
+                </Pressable>
+              )}
+
+              <Pressable
+                onPress={() => toggleCollapse(comment.id)}
+                hitSlop={10}
+                style={[
+                  styles.collapseToggleBtn,
+                  isCollapsed
+                    ? {
+                        backgroundColor: theme.accentSoft,
+                        borderColor: theme.accent,
+                      }
+                    : {
+                        backgroundColor: theme.surfaceSecondary,
+                        borderColor: theme.border,
+                      },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={collapseMeta.accessibilityLabel}
+                testID={`comment-collapse-toggle-${comment.id}`}
+              >
+                <Text
+                  style={[
+                    styles.collapseToggleText,
+                    {
+                      color: isCollapsed ? theme.accent : theme.textSecondary,
+                      fontSize: type.sizes.xs,
+                    },
+                  ]}
+                >
+                  {collapseMeta.symbol}
                 </Text>
-              </View>
-            )}
-          </Pressable>
+              </Pressable>
+            </View>
+          </View>
 
           {isPending && (
             <View
@@ -611,6 +691,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
+  },
+  collapseControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  collapseToggleBtn: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    minWidth: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  collapseToggleText: {
+    fontFamily: 'monospace',
+    fontWeight: '700',
   },
   pendingPill: {
     flexDirection: 'row',

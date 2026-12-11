@@ -29,6 +29,7 @@ import { computePieAngles } from '@/components/CacheProgressPie';
 import {
   buildFlattenedCommentTree,
   computeCollapsedIdsForDepth,
+  formatCollapseToggleLabel,
 } from '@/components/CommentTree';
 import {
   buildOfflineReaderHtml,
@@ -377,6 +378,28 @@ describe('CommentTree Pure Tree Builder & Offline Reader HTML Builder', () => {
     expect(depthCollapsed.has(11)).toBe(true);
     expect(depthCollapsed.has(10)).toBe(false);
     expect(depthCollapsed.has(12)).toBe(false);
+
+    // formatCollapseToggleLabel renders [-] when expanded and [+] + hidden reply count when collapsed
+    expect(formatCollapseToggleLabel(false, 5, 'pg')).toEqual({
+      symbol: '[-]',
+      countText: null,
+      accessibilityLabel: 'Collapse comment by pg and 5 replies',
+    });
+    expect(formatCollapseToggleLabel(true, 5, 'pg')).toEqual({
+      symbol: '[+]',
+      countText: '5 replies',
+      accessibilityLabel: 'Expand comment by pg and 5 replies',
+    });
+    expect(formatCollapseToggleLabel(true, 1, 'alice')).toEqual({
+      symbol: '[+]',
+      countText: '1 reply',
+      accessibilityLabel: 'Expand comment by alice and 1 reply',
+    });
+    expect(formatCollapseToggleLabel(true, 0, 'bob')).toEqual({
+      symbol: '[+]',
+      countText: null,
+      accessibilityLabel: 'Expand comment by bob',
+    });
   });
 
   it('buildOfflineReaderHtml injects strict CSP meta, active theme colors, typography CSS, and 68ch measure', () => {
