@@ -2,8 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   BackHandler,
   Image,
@@ -61,6 +62,7 @@ export default function FeedScreen() {
   const settings = useSettingsStore((s) => s.settings);
   const isAuthenticated = useSessionStore((s) => s.isAuthenticated);
   const showToast = useSyncStore((s) => s.showToast);
+  const isRollingSyncing = useSyncStore((s) => s.isRollingSyncing);
 
   const activeFeed = useNavigationStore((s) => s.activeFeed);
   const setActiveFeed = useNavigationStore((s) => s.setActiveFeed);
@@ -121,11 +123,41 @@ export default function FeedScreen() {
     void loadOutboxCounts();
   }, [loadOutboxCounts]);
 
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastReloadAtRef = useRef(0);
+
+  const scheduleStoryReload = useCallback(() => {
+    const now = Date.now();
+    // Leading-edge immediate reload for first-screen eagerness, coalescing rapid bursts (200ms)
+    if (now - lastReloadAtRef.current >= 200) {
+      lastReloadAtRef.current = now;
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
+      }
+      void loadStories();
+      return;
+    }
+
+    if (reloadTimerRef.current) return;
+    reloadTimerRef.current = setTimeout(() => {
+      reloadTimerRef.current = null;
+      lastReloadAtRef.current = Date.now();
+      void loadStories();
+    }, 200);
+  }, [loadStories]);
+
+  useEffect(() => {
+    return () => {
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+      }
+    };
+  }, []);
+
   useDbSubscription(
     ['stories', 'feed_items', 'bookmarks', 'articles'],
-    useCallback(() => {
-      void loadStories();
-    }, [loadStories])
+    scheduleStoryReload
   );
 
   useDbSubscription(
@@ -541,49 +573,79 @@ export default function FeedScreen() {
         }
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            <Ionicons
-              name={
-                activeFeed === 'saved'
-                  ? 'bookmark-outline'
-                  : activeFeed === 'offline'
-                    ? 'book-outline'
-                    : 'newspaper-outline'
-              }
-              size={38}
-              color={theme.textMuted}
-            />
-            <Text
-              style={{
-                color: theme.textPrimary,
-                fontSize: type.sizes.subhead,
-                fontWeight: '700',
-                marginTop: 12,
-                textAlign: 'center',
-              }}
-            >
-              {activeFeed === 'saved'
-                ? 'No Saved Stories'
-                : activeFeed === 'offline'
-                  ? 'No Offline Articles Cached'
-                  : 'No Cached Stories Yet'}
-            </Text>
-            <Text
-              style={{
-                color: theme.textSecondary,
-                fontSize: type.sizes.meta,
-                marginTop: 6,
-                textAlign: 'center',
-                maxWidth: 300,
-              }}
-            >
-              {activeFeed === 'saved'
-                ? 'Swipe right on any story to bookmark it for permanent offline reading.'
-                : activeFeed === 'offline'
-                  ? 'Tap "✈ Go Offline" above or swipe left on a story to download articles.'
-                  : isEffectivelyOnline
-                    ? 'Pull to refresh or tap "✈ Go Offline" above to populate your offline cache.'
-                    : 'You are offline. Connect to sync stories for the first time.'}
-            </Text>
+            {activeFeed !== 'saved' && activeFeed !== 'offline' && isRollingSyncing ? (
+              <>
+                <ActivityIndicator size="small" color={theme.accent} />
+                <Text
+                  style={{
+                    color: theme.textPrimary,
+                    fontSize: type.sizes.subhead,
+                    fontWeight: '700',
+                    marginTop: 12,
+                    textAlign: 'center',
+                  }}
+                >
+                  Loading Stories...
+                </Text>
+                <Text
+                  style={{
+                    color: theme.textSecondary,
+                    fontSize: type.sizes.meta,
+                    marginTop: 6,
+                    textAlign: 'center',
+                    maxWidth: 300,
+                  }}
+                >
+                  Displaying the first stories now while caching the rest in the background.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Ionicons
+                  name={
+                    activeFeed === 'saved'
+                      ? 'bookmark-outline'
+                      : activeFeed === 'offline'
+                        ? 'book-outline'
+                        : 'newspaper-outline'
+                  }
+                  size={38}
+                  color={theme.textMuted}
+                />
+                <Text
+                  style={{
+                    color: theme.textPrimary,
+                    fontSize: type.sizes.subhead,
+                    fontWeight: '700',
+                    marginTop: 12,
+                    textAlign: 'center',
+                  }}
+                >
+                  {activeFeed === 'saved'
+                    ? 'No Saved Stories'
+                    : activeFeed === 'offline'
+                      ? 'No Offline Articles Cached'
+                      : 'No Cached Stories Yet'}
+                </Text>
+                <Text
+                  style={{
+                    color: theme.textSecondary,
+                    fontSize: type.sizes.meta,
+                    marginTop: 6,
+                    textAlign: 'center',
+                    maxWidth: 300,
+                  }}
+                >
+                  {activeFeed === 'saved'
+                    ? 'Swipe right on any story to bookmark it for permanent offline reading.'
+                    : activeFeed === 'offline'
+                      ? 'Tap "✈ Go Offline" above or swipe left on a story to download articles.'
+                      : isEffectivelyOnline
+                        ? 'Pull to refresh or tap "✈ Go Offline" above to populate your offline cache.'
+                        : 'You are offline. Connect to sync stories for the first time.'}
+                </Text>
+              </>
+            )}
           </View>
         }
         renderItem={({ item, index }) => (

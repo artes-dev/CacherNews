@@ -100,7 +100,17 @@ export default function RootLayout() {
       }
     };
 
-    void checkOnlineAndTriggerSync();
+    // Defer startup background sync until after initial screen paint settles
+    let startupCancelled = false;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
+    const rafId = requestAnimationFrame(() => {
+      if (startupCancelled) return;
+      startupTimer = setTimeout(() => {
+        if (!startupCancelled) {
+          void checkOnlineAndTriggerSync();
+        }
+      }, 150);
+    });
 
     const handleNetChange = (state: NetInfoState) => {
       const snapshot = {
@@ -141,6 +151,9 @@ export default function RootLayout() {
     });
 
     return () => {
+      startupCancelled = true;
+      cancelAnimationFrame(rafId);
+      if (startupTimer) clearTimeout(startupTimer);
       netUnsub();
       appStateSub.remove();
     };

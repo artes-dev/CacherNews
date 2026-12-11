@@ -20,9 +20,17 @@ import {
 } from './types';
 
 export const LAST_ROLLING_SYNC_META_KEY = 'last_rolling_sync_at';
-const ROLLING_CONCURRENCY = 6;
-const ROLLING_ARTICLE_CONCURRENCY = 3;
-const DB_BATCH_SIZE = 12;
+export const EAGER_FIRST_SCREEN_COUNT = 20;
+const EAGER_HEADER_CONCURRENCY = 6;
+const BACKGROUND_ROLLING_CONCURRENCY = 4;
+const PROGRESSIVE_CHUNK_SIZE = 10;
+const ROLLING_ARTICLE_CONCURRENCY = 2;
+const CHUNK_YIELD_MS = 35;
+const ARTICLE_YIELD_MS = 60;
+
+function yieldToEventLoop(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 let inFlightRollingSync: Promise<RollingSyncResult> | null = null;
 let inFlightArticleCache: {
@@ -103,7 +111,7 @@ async function fetchFullThreadWithFallback(
       syncedDescendants,
     };
   } catch {
-    const { story, comments } = await fetchFirebaseTree(storyId, undefined, ROLLING_CONCURRENCY);
+    const { story, comments } = await fetchFirebaseTree(storyId, undefined, BACKGROUND_ROLLING_CONCURRENCY);
     const syncedDescendants = story.descendants ?? comments.length;
     return {
       story,
@@ -176,9 +184,10 @@ async function executeRollingSync(
         : (['top'] as FeedType[]);
   const feeds = [...new Set<FeedType>(rawFeeds)];
   const timeoutMs = (settings.requestTimeoutSec ?? 12) * 1000;
-  const pool = createConcurrencyPool(ROLLING_CONCURRENCY);
+  const headerPool = createConcurrencyPool(EAGER_HEADER_CONCURRENCY);
+  const bgPool = createConcurrencyPool(BACKGROUND_ROLLING_CONCURRENCY);
 
-  const feedIdEntries = await pool.map(feeds, async (feed) => {
+  const feedIdEntries = await headerPool.map(feeds, async (feed) => {
     try {
       const ids = await fetchFeedIds(feed, limit, undefined, timeoutMs);
       return { feed, ids, error: false };
@@ -207,73 +216,145 @@ async function executeRollingSync(
   }
 
   const existingMap = await loadExistingStoryStates(uniqueStoryIds, db);
+  const availableStoryIds = new Set<number>(existingMap.keys());
+  const persistedIds = new Set<number>();
+  const fbHeaderCache = new Map<number, FirebaseItem | null>();
 
+  const publishFeedItems = async () => {
+    const now = Date.now();
+    for (const [feed, ids] of feedIdsMap.entries()) {
+      const validIds = ids.filter((id) => persistedIds.has(id) || availableStoryIds.has(id));
+      if (validIds.length > 0) {
+        await storiesRepo.replaceFeedItems(feed, validIds, now, db);
+      }
+    }
+  };
+
+  // Stage 1: Eagerly fetch lightweight story headers for the first screen (top 20)
+  // and immediately publish them to SQLite so the feed displays right away.
+  const eagerIds = uniqueStoryIds.slice(0, EAGER_FIRST_SCREEN_COUNT);
+  if (eagerIds.length > 0) {
+    const eagerHeaders = await headerPool.map(eagerIds, async (storyId) => {
+      try {
+        const fbHeader = await fetchFirebaseItem(storyId, undefined, timeoutMs);
+        fbHeaderCache.set(storyId, fbHeader);
+        return fbHeader;
+      } catch {
+        fbHeaderCache.set(storyId, null);
+        return null;
+      }
+    });
+
+    const eagerStories: StoryInput[] = [];
+    for (const fbHeader of eagerHeaders) {
+      if (fbHeader && !fbHeader.deleted && !fbHeader.dead) {
+        eagerStories.push(normalizeFirebaseStory(fbHeader));
+      }
+    }
+
+    if (eagerStories.length > 0) {
+      await db.withTransactionAsync(async (tx) => {
+        await storiesRepo.upsertStories(eagerStories, tx);
+        for (const s of eagerStories) {
+          persistedIds.add(s.id);
+          availableStoryIds.add(s.id);
+        }
+        const now = Date.now();
+        for (const [feed, ids] of feedIdsMap.entries()) {
+          const validIds = ids.filter((id) => persistedIds.has(id) || availableStoryIds.has(id));
+          if (validIds.length > 0) {
+            await storiesRepo.replaceFeedItems(feed, validIds, now, tx);
+          }
+        }
+      });
+    }
+  }
+
+  // Stage 2: Progressively fetch remaining headers + full comment trees in small chunks
+  // with gentle concurrency and main-thread yields so the UI stays responsive.
   let storiesFetched = 0;
   let storiesSkippedDelta = 0;
   let commentsSynced = 0;
 
-  const payloads = await pool.map(uniqueStoryIds, async (storyId): Promise<FetchedThreadPayload | null> => {
-    let fbHeader: FirebaseItem | null = null;
-    try {
-      fbHeader = await fetchFirebaseItem(storyId, undefined, timeoutMs);
-    } catch {
-      fbHeader = null;
+  for (let offset = 0; offset < uniqueStoryIds.length; offset += PROGRESSIVE_CHUNK_SIZE) {
+    if (offset > 0 && !options.isBackground) {
+      await yieldToEventLoop(CHUNK_YIELD_MS);
     }
 
-    if (fbHeader && (fbHeader.deleted || fbHeader.dead)) {
-      return null;
-    }
+    const chunkIds = uniqueStoryIds.slice(offset, offset + PROGRESSIVE_CHUNK_SIZE);
+    const chunkPayloads = await bgPool.map(
+      chunkIds,
+      async (storyId): Promise<FetchedThreadPayload | null> => {
+        let fbHeader: FirebaseItem | null = null;
+        if (fbHeaderCache.has(storyId)) {
+          fbHeader = fbHeaderCache.get(storyId) ?? null;
+        } else {
+          try {
+            fbHeader = await fetchFirebaseItem(storyId, undefined, timeoutMs);
+          } catch {
+            fbHeader = null;
+          }
+        }
 
-    const existing = existingMap.get(storyId);
-    if (
-      !options.force &&
-      fbHeader &&
-      existing &&
-      existing.comments_cached === 1 &&
-      typeof fbHeader.descendants === 'number' &&
-      existing.last_synced_descendants === fbHeader.descendants
-    ) {
-      storiesSkippedDelta++;
-      return {
-        story: normalizeFirebaseStory(fbHeader),
-        comments: null,
-        syncedDescendants: fbHeader.descendants,
-      };
-    }
+        if (fbHeader && (fbHeader.deleted || fbHeader.dead)) {
+          return null;
+        }
 
-    try {
-      const payload = await fetchFullThreadWithFallback(storyId, fbHeader, timeoutMs);
-      storiesFetched++;
-      return payload;
-    } catch {
-      errors++;
-      return null;
-    }
-  });
+        const existing = existingMap.get(storyId);
+        if (
+          !options.force &&
+          fbHeader &&
+          existing &&
+          existing.comments_cached === 1 &&
+          typeof fbHeader.descendants === 'number' &&
+          existing.last_synced_descendants === fbHeader.descendants
+        ) {
+          storiesSkippedDelta++;
+          return {
+            story: normalizeFirebaseStory(fbHeader),
+            comments: null,
+            syncedDescendants: fbHeader.descendants,
+          };
+        }
 
-  const validPayloads = payloads.filter((p): p is FetchedThreadPayload => p !== null);
-  const persistedIds = new Set<number>();
-
-  for (let i = 0; i < validPayloads.length; i += DB_BATCH_SIZE) {
-    const batch = validPayloads.slice(i, i + DB_BATCH_SIZE);
-    await db.withTransactionAsync(async (tx) => {
-      await storiesRepo.upsertStories(
-        batch.map((b) => b.story),
-        tx
-      );
-      const now = Date.now();
-      for (const item of batch) {
-        persistedIds.add(item.story.id);
-        if (item.comments !== null) {
-          await commentsRepo.replaceStoryComments(item.story.id, item.comments, tx);
-          await storiesRepo.markCommentsSynced(item.story.id, item.syncedDescendants, now, tx);
-          commentsSynced += item.comments.length;
+        try {
+          const payload = await fetchFullThreadWithFallback(storyId, fbHeader, timeoutMs);
+          storiesFetched++;
+          return payload;
+        } catch {
+          errors++;
+          return null;
         }
       }
-    });
+    );
+
+    const validChunk = chunkPayloads.filter((p): p is FetchedThreadPayload => p !== null);
+    if (validChunk.length > 0) {
+      await db.withTransactionAsync(async (tx) => {
+        await storiesRepo.upsertStories(
+          validChunk.map((b) => b.story),
+          tx
+        );
+        const now = Date.now();
+        for (const item of validChunk) {
+          persistedIds.add(item.story.id);
+          availableStoryIds.add(item.story.id);
+          if (item.comments !== null) {
+            await commentsRepo.replaceStoryComments(item.story.id, item.comments, tx);
+            await storiesRepo.markCommentsSynced(item.story.id, item.syncedDescendants, now, tx);
+            commentsSynced += item.comments.length;
+          }
+        }
+      });
+
+      // Stream newly cached stories into feed_items incrementally as chunks complete
+      if (offset >= EAGER_FIRST_SCREEN_COUNT) {
+        await publishFeedItems();
+      }
+    }
   }
 
-  // Only insert feed_items for stories that exist in `stories` to satisfy FK constraint
+  // Final feed_items publish ensuring exact rank order for all fetched stories
   const existingInDb = await loadExistingStoryStates(uniqueStoryIds, db);
   for (const [feed, ids] of feedIdsMap.entries()) {
     const validIds = ids.filter((id) => persistedIds.has(id) || existingInDb.has(id));
@@ -516,6 +597,9 @@ export async function runRollingArticleCache(
         } finally {
           clearTimeout(deadline);
           controller.signal.removeEventListener('abort', onParentAbort);
+          if (!controller.signal.aborted && !options.isBackground && candidates.length > 1) {
+            await yieldToEventLoop(ARTICLE_YIELD_MS);
+          }
         }
       },
       {

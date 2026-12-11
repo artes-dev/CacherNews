@@ -17,6 +17,7 @@ import type { SyncJobRecord } from '@/db/types';
 import {
   cancelFlightSync,
   DEFAULT_SYNC_SETTINGS,
+  EAGER_FIRST_SCREEN_COUNT,
   pauseFlightSync,
   resumeFlightSync,
   retryFailedFlightSync,
@@ -361,6 +362,74 @@ describe('Rolling Sync & Flight Sync Orchestrators', () => {
 
       const cached701 = await articlesRepo.getArticleByStoryId(701, db);
       expect(cached701?.status).toBe('cached');
+    });
+
+    it('eagerly persists and displays the first screen of stories before comment trees or remaining stories finish', async () => {
+      const ids = Array.from({ length: 25 }, (_, i) => 2001 + i);
+      let firstCommentCountAtFeedReady = -1;
+      let releaseComments!: () => void;
+      const commentGate = new Promise<void>((resolve) => {
+        releaseComments = resolve;
+      });
+      let firstAlgoliaCalled = false;
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL | Request) => {
+          const url = String(input);
+          if (url.endsWith('/topstories.json')) return jsonResponse(ids);
+
+          const fbMatch = url.match(/\/item\/(\d+)\.json$/);
+          if (fbMatch) {
+            const id = Number(fbMatch[1]);
+            return jsonResponse({
+              id,
+              type: 'story',
+              by: 'poster',
+              title: `Story #${id}`,
+              url: `https://example.com/${id}`,
+              score: 100 - (id - 2000),
+              descendants: 1,
+              time: 1_700_000_000 + id,
+            });
+          }
+
+          const algoliaMatch = url.match(/\/items\/(\d+)$/);
+          if (algoliaMatch) {
+            const id = Number(algoliaMatch[1]);
+            if (!firstAlgoliaCalled) {
+              firstAlgoliaCalled = true;
+              const visibleNow = await storiesRepo.getFeedStories('top', {}, db);
+              firstCommentCountAtFeedReady = visibleNow.length;
+              releaseComments();
+            }
+            await commentGate;
+            return jsonResponse({
+              id,
+              created_at_i: 1_700_000_000 + id,
+              type: 'story',
+              author: 'poster',
+              title: `Story #${id}`,
+              url: `https://example.com/${id}`,
+              text: null,
+              points: 100 - (id - 2000),
+              parent_id: null,
+              story_id: id,
+              children: [],
+            });
+          }
+
+          return jsonResponse({}, 404);
+        })
+      );
+
+      const res = await runRollingSync(makeDeps(), { limit: 100, feeds: ['top'], isBackground: false });
+      expect(firstCommentCountAtFeedReady).toBe(EAGER_FIRST_SCREEN_COUNT);
+      expect(res.storiesTotal).toBe(25);
+      expect(res.storiesFetched).toBe(25);
+
+      const allVisible = await storiesRepo.getFeedStories('top', {}, db);
+      expect(allVisible.length).toBe(25);
     });
   });
 
