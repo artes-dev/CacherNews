@@ -19,7 +19,7 @@ import { useTypography } from '@/hooks/useTypography';
 import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, useSyncStore } from '@/store/syncStore';
 import { flushOutbox } from '@/sync/outboxFlusher';
-import { LAST_ROLLING_SYNC_META_KEY, runRollingSync } from '@/sync/rollingSync';
+import { LAST_ROLLING_SYNC_META_KEY, runRollingArticleCache, runRollingSync } from '@/sync/rollingSync';
 import { formatBytes, formatRelativeTime, formatTimestamp } from '@/utils/timeFormat';
 
 export interface StatusSheetProps {
@@ -107,7 +107,13 @@ export function StatusSheet({ visible, onClose, onOpenOutbox }: StatusSheetProps
 
   const handleSyncNow = () => {
     const deps = buildSyncRuntimeDeps();
-    void runRollingSync(deps, { force: true }).catch(() => {});
+    void runRollingSync(deps, { force: true })
+      .then((res) => {
+        if (!res.skipped) {
+          void runRollingArticleCache(deps).catch(() => {});
+        }
+      })
+      .catch(() => {});
     void flushOutbox(deps).catch(() => {});
   };
 

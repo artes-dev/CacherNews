@@ -113,6 +113,10 @@ export function setDbExecutor(executor: DbExecutor | null): void {
   initPromise = null;
 }
 
+export function isDbInitialized(): boolean {
+  return activeExecutor !== null;
+}
+
 export function getDb(): DbExecutor {
   if (!activeExecutor) {
     throw new Error('Database not initialized. Call initDb() first.');

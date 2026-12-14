@@ -14,7 +14,7 @@ export default defineConfig({
       'expo-secure-store': root('./__tests__/mocks/expo-secure-store.ts'),
       'expo-hinge': root('./__tests__/mocks/expo-hinge.ts'),
       'expo-task-manager': root('./__tests__/mocks/expo-task-manager.ts'),
-      'expo-background-fetch': root('./__tests__/mocks/expo-background-fetch.ts'),
+      'expo-background-task': root('./__tests__/mocks/expo-background-task.ts'),
       '@react-native-community/netinfo': root('./__tests__/mocks/netinfo.ts'),
     },
   },

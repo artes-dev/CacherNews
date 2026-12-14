@@ -89,10 +89,11 @@ async function loadExistingStoryStates(
 async function fetchFullThreadWithFallback(
   storyId: number,
   fbHeader: FirebaseItem | null,
-  timeoutMs: number
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<FetchedThreadPayload> {
   try {
-    const algoliaItem = await fetchAlgoliaItem(storyId, undefined, timeoutMs);
+    const algoliaItem = await fetchAlgoliaItem(storyId, signal, timeoutMs);
     const { story, comments } = normalizeAlgoliaItem(algoliaItem, fbHeader?.descendants);
     if (fbHeader) {
       if (typeof fbHeader.score === 'number') story.score = fbHeader.score;
@@ -110,8 +111,11 @@ async function fetchFullThreadWithFallback(
       comments,
       syncedDescendants,
     };
-  } catch {
-    const { story, comments } = await fetchFirebaseTree(storyId, undefined, BACKGROUND_ROLLING_CONCURRENCY);
+  } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
+    const { story, comments } = await fetchFirebaseTree(storyId, signal, BACKGROUND_ROLLING_CONCURRENCY);
     const syncedDescendants = story.descendants ?? comments.length;
     return {
       story,
@@ -175,6 +179,25 @@ async function executeRollingSync(
     };
   }
 
+  if (options.isBackground) {
+    const activeFlight = await syncJobsRepo.getActiveOrLatestJob('flight', db);
+    if (activeFlight && activeFlight.status === 'running') {
+      return {
+        skipped: true,
+        skipReason: 'flight_active',
+        feedsSynced: [],
+        storiesTotal: 0,
+        storiesFetched: 0,
+        storiesSkippedDelta: 0,
+        commentsSynced: 0,
+        prunedCount: 0,
+        errors: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+  }
+
+  const signal = options.signal;
   const limit = options.limit ?? settings.rollingDepth ?? 100;
   const rawFeeds =
     options.feeds && options.feeds.length > 0
@@ -188,11 +211,14 @@ async function executeRollingSync(
   const bgPool = createConcurrencyPool(BACKGROUND_ROLLING_CONCURRENCY);
 
   const feedIdEntries = await headerPool.map(feeds, async (feed) => {
+    if (signal?.aborted) {
+      return { feed, ids: [] as number[], error: false };
+    }
     try {
-      const ids = await fetchFeedIds(feed, limit, undefined, timeoutMs);
+      const ids = await fetchFeedIds(feed, limit, signal, timeoutMs);
       return { feed, ids, error: false };
     } catch {
-      return { feed, ids: [] as number[], error: true };
+      return { feed, ids: [] as number[], error: !signal?.aborted };
     }
   });
 
@@ -232,11 +258,12 @@ async function executeRollingSync(
 
   // Stage 1: Eagerly fetch lightweight story headers for the first screen (top 20)
   // and immediately publish them to SQLite so the feed displays right away.
-  const eagerIds = uniqueStoryIds.slice(0, EAGER_FIRST_SCREEN_COUNT);
+  const eagerIds = signal?.aborted ? [] : uniqueStoryIds.slice(0, EAGER_FIRST_SCREEN_COUNT);
   if (eagerIds.length > 0) {
     const eagerHeaders = await headerPool.map(eagerIds, async (storyId) => {
+      if (signal?.aborted) return null;
       try {
-        const fbHeader = await fetchFirebaseItem(storyId, undefined, timeoutMs);
+        const fbHeader = await fetchFirebaseItem(storyId, signal, timeoutMs);
         fbHeaderCache.set(storyId, fbHeader);
         return fbHeader;
       } catch {
@@ -275,8 +302,27 @@ async function executeRollingSync(
   let storiesFetched = 0;
   let storiesSkippedDelta = 0;
   let commentsSynced = 0;
+  let abortedEarly = Boolean(signal?.aborted);
 
   for (let offset = 0; offset < uniqueStoryIds.length; offset += PROGRESSIVE_CHUNK_SIZE) {
+    if (signal?.aborted) {
+      abortedEarly = true;
+      break;
+    }
+
+    if (offset > 0 && options.isBackground) {
+      const currentSettings = deps.getSettings();
+      if (currentSettings.manualOfflineMode) {
+        abortedEarly = true;
+        break;
+      }
+      const currentNet = await deps.getNetworkState();
+      if (!isNetworkOnline(currentNet) || (currentSettings.bgWifiOnly && currentNet.type !== 'wifi')) {
+        abortedEarly = true;
+        break;
+      }
+    }
+
     if (offset > 0 && !options.isBackground) {
       await yieldToEventLoop(CHUNK_YIELD_MS);
     }
@@ -285,16 +331,20 @@ async function executeRollingSync(
     const chunkPayloads = await bgPool.map(
       chunkIds,
       async (storyId): Promise<FetchedThreadPayload | null> => {
+        if (signal?.aborted) return null;
+
         let fbHeader: FirebaseItem | null = null;
         if (fbHeaderCache.has(storyId)) {
           fbHeader = fbHeaderCache.get(storyId) ?? null;
         } else {
           try {
-            fbHeader = await fetchFirebaseItem(storyId, undefined, timeoutMs);
+            fbHeader = await fetchFirebaseItem(storyId, signal, timeoutMs);
           } catch {
             fbHeader = null;
           }
         }
+
+        if (signal?.aborted) return null;
 
         if (fbHeader && (fbHeader.deleted || fbHeader.dead)) {
           return null;
@@ -319,12 +369,14 @@ async function executeRollingSync(
 
         deps.onStoryProgress?.(storyId, 0.15);
         try {
-          const payload = await fetchFullThreadWithFallback(storyId, fbHeader, timeoutMs);
+          const payload = await fetchFullThreadWithFallback(storyId, fbHeader, timeoutMs, signal);
           storiesFetched++;
           deps.onStoryProgress?.(storyId, payload.story.url ? 0.45 : 0.9);
           return payload;
         } catch {
-          errors++;
+          if (!signal?.aborted) {
+            errors++;
+          }
           deps.onStoryProgress?.(storyId, null);
           return null;
         }
@@ -359,44 +411,52 @@ async function executeRollingSync(
     for (const storyId of chunkIds) {
       deps.onStoryProgress?.(storyId, null);
     }
-  }
 
-  // Final feed_items publish ensuring exact rank order for all fetched stories
-  const existingInDb = await loadExistingStoryStates(uniqueStoryIds, db);
-  for (const [feed, ids] of feedIdsMap.entries()) {
-    const validIds = ids.filter((id) => persistedIds.has(id) || existingInDb.has(id));
-    await storiesRepo.replaceFeedItems(feed, validIds, Date.now(), db);
-  }
-
-  // Preserve active stories currently referenced in feed_items (plus bookmarks & outbox handled by repo)
-  const activeFeedRows = await db.getAllAsync<{ story_id: number }>(
-    `SELECT DISTINCT story_id FROM feed_items`
-  );
-  const keepIds = new Set<number>(activeFeedRows.map((r) => r.story_id));
-  for (const id of persistedIds) {
-    keepIds.add(id);
-  }
-
-  // Also preserve stories from a larger non-cancelled Flight Sync job so rollingSync doesn't clobber Flight cache
-  const latestFlightJob = await db.getFirstAsync<{ id: string; target_count: number }>(
-    `SELECT id, target_count
-     FROM sync_jobs
-     WHERE mode = 'flight' AND status != 'cancelled'
-     ORDER BY started_at DESC
-     LIMIT 1`
-  );
-  if (latestFlightJob && latestFlightJob.target_count > limit) {
-    const flightItems = await db.getAllAsync<{ story_id: number }>(
-      `SELECT story_id FROM sync_job_items WHERE job_id = ?`,
-      [latestFlightJob.id]
-    );
-    for (const row of flightItems) {
-      keepIds.add(row.story_id);
+    if (signal?.aborted) {
+      abortedEarly = true;
+      break;
     }
   }
 
-  const prunedCount = await storiesRepo.pruneUnbookmarked(keepIds, deps.fileStorage, db);
-  await metaRepo.set(LAST_ROLLING_SYNC_META_KEY, String(Date.now()), db);
+  let prunedCount = 0;
+  if (!abortedEarly) {
+    // Final feed_items publish ensuring exact rank order for all fetched stories
+    const existingInDb = await loadExistingStoryStates(uniqueStoryIds, db);
+    for (const [feed, ids] of feedIdsMap.entries()) {
+      const validIds = ids.filter((id) => persistedIds.has(id) || existingInDb.has(id));
+      await storiesRepo.replaceFeedItems(feed, validIds, Date.now(), db);
+    }
+
+    // Preserve active stories currently referenced in feed_items (plus bookmarks & outbox handled by repo)
+    const activeFeedRows = await db.getAllAsync<{ story_id: number }>(
+      `SELECT DISTINCT story_id FROM feed_items`
+    );
+    const keepIds = new Set<number>(activeFeedRows.map((r) => r.story_id));
+    for (const id of persistedIds) {
+      keepIds.add(id);
+    }
+
+    // Also preserve stories from a larger non-cancelled Flight Sync job so rollingSync doesn't clobber Flight cache
+    const latestFlightJob = await db.getFirstAsync<{ id: string; target_count: number }>(
+      `SELECT id, target_count
+       FROM sync_jobs
+       WHERE mode = 'flight' AND status != 'cancelled'
+       ORDER BY started_at DESC
+       LIMIT 1`
+    );
+    if (latestFlightJob && latestFlightJob.target_count > limit) {
+      const flightItems = await db.getAllAsync<{ story_id: number }>(
+        `SELECT story_id FROM sync_job_items WHERE job_id = ?`,
+        [latestFlightJob.id]
+      );
+      for (const row of flightItems) {
+        keepIds.add(row.story_id);
+      }
+    }
+
+    prunedCount = await storiesRepo.pruneUnbookmarked(keepIds, deps.fileStorage, db);
+    await metaRepo.set(LAST_ROLLING_SYNC_META_KEY, String(Date.now()), db);
+  }
 
   return {
     skipped: false,
@@ -427,8 +487,32 @@ export async function runRollingArticleCache(
 
   const controller = new AbortController();
   const startedAt = Date.now();
+  const externalSignal = options.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const budgetTimer =
+    typeof options.maxDurationMs === 'number' && options.maxDurationMs > 0
+      ? setTimeout(() => controller.abort(), options.maxDurationMs)
+      : null;
 
   const runner = (async (): Promise<RollingArticleCacheResult> => {
+    if (controller.signal.aborted) {
+      return {
+        skipped: false,
+        attempted: 0,
+        cached: 0,
+        failed: 0,
+        skippedCap: 0,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+
     const db = deps.db ?? getDb();
     const settings = deps.getSettings();
 
@@ -492,16 +576,15 @@ export async function runRollingArticleCache(
     const feeds = [...new Set<FeedType>(rawFeeds)];
     const placeholders = feeds.map(() => '?').join(',');
 
-    // Select up to `limit` stories from active feeds whose linked articles are not yet cached
+    // Select up to `limit` stories per active feed whose linked articles are not yet cached
     const candidates = await db.getAllAsync<{ id: number; url: string }>(
       `SELECT s.id, s.url
        FROM (
          SELECT story_id, MIN(rank) AS best_rank
          FROM feed_items
          WHERE feed_type IN (${placeholders})
+           AND rank <= ?
          GROUP BY story_id
-         ORDER BY best_rank ASC
-         LIMIT ?
        ) f
        JOIN stories s ON s.id = f.story_id
        LEFT JOIN articles a ON a.story_id = s.id
@@ -525,7 +608,10 @@ export async function runRollingArticleCache(
       };
     }
 
-    const storageCapBytes = Math.max(20, settings.storageCapMb ?? 500) * 1024 * 1024;
+    const storageCapBytes =
+      settings.storageCapMb > 0
+        ? Math.max(20, settings.storageCapMb) * 1024 * 1024
+        : Number.POSITIVE_INFINITY;
     let totalStoredBytes = (await articlesRepo.getStorageStats(db)).totalBytes;
     if (totalStoredBytes >= storageCapBytes) {
       return {
@@ -559,6 +645,10 @@ export async function runRollingArticleCache(
           controller.abort();
           return;
         }
+        if (options.isBackground && currentSettings.bgWifiOnly && currentNet.type !== 'wifi') {
+          controller.abort();
+          return;
+        }
 
         const flightNow = await syncJobsRepo.getActiveOrLatestJob('flight', db);
         if (flightNow && flightNow.status === 'running') {
@@ -566,7 +656,10 @@ export async function runRollingArticleCache(
           return;
         }
 
-        const capBytes = Math.max(20, currentSettings.storageCapMb ?? 500) * 1024 * 1024;
+        const capBytes =
+          currentSettings.storageCapMb > 0
+            ? Math.max(20, currentSettings.storageCapMb) * 1024 * 1024
+            : Number.POSITIVE_INFINITY;
         if (totalStoredBytes >= capBytes) {
           skippedCap++;
           return;
@@ -597,7 +690,7 @@ export async function runRollingArticleCache(
           );
           if (result.status === 'cached') {
             cached++;
-            totalStoredBytes += result.bytes_size;
+            totalStoredBytes += result.bytes_size + result.image_bytes_size;
           } else {
             failed++;
           }
@@ -627,6 +720,12 @@ export async function runRollingArticleCache(
       durationMs: Date.now() - startedAt,
     };
   })().finally(() => {
+    if (budgetTimer !== null) {
+      clearTimeout(budgetTimer);
+    }
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
     if (inFlightArticleCache?.controller === controller) {
       inFlightArticleCache = null;
     }

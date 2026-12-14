@@ -66,11 +66,13 @@ export interface RollingSyncOptions {
   feeds?: FeedType[];
   force?: boolean;
   isBackground?: boolean;
+  signal?: AbortSignal;
+  maxDurationMs?: number;
 }
 
 export interface RollingSyncResult {
   skipped: boolean;
-  skipReason?: 'offline' | 'manual_offline' | 'wifi_required';
+  skipReason?: 'offline' | 'manual_offline' | 'wifi_required' | 'flight_active';
   feedsSynced: FeedType[];
   storiesTotal: number;
   storiesFetched: number;

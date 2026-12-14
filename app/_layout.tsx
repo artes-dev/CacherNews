@@ -10,16 +10,24 @@ import { OnboardingModal } from '@/components/OnboardingModal';
 import { StatusSheet } from '@/components/StatusSheet';
 import { ToastBanner } from '@/components/ToastBanner';
 import { initDb } from '@/db/client';
+import { emitDbChange } from '@/db/eventBus';
+import { metaRepo } from '@/db/repositories';
 import { useTheme } from '@/hooks/useTheme';
 import { useNavigationStore } from '@/store/navigationStore';
 import { useSessionStore } from '@/store/sessionStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, useSyncStore } from '@/store/syncStore';
-import { registerBackgroundSyncTask } from '@/sync/backgroundTask';
+import { registerBackgroundSyncTask, runIfRollingSyncDue } from '@/sync/backgroundTask';
 import { isFlightSyncRunning, resumeFlightSync } from '@/sync/flightSync';
 import { flushOutbox } from '@/sync/outboxFlusher';
-import { runRollingArticleCache, runRollingSync } from '@/sync/rollingSync';
+import {
+  LAST_ROLLING_SYNC_META_KEY,
+  runRollingArticleCache,
+  runRollingSync,
+} from '@/sync/rollingSync';
 import { isEffectivelyOnline } from '@/sync/types';
+
+const FOREGROUND_SYNC_CHECK_INTERVAL_MS = 60_000;
 
 export default function RootLayout() {
   const router = useRouter();
@@ -136,7 +144,13 @@ export default function RootLayout() {
         const deps = buildSyncRuntimeDeps();
         void flushOutbox(deps).catch(() => {});
         if (becameOnline) {
-          void runRollingArticleCache(deps).catch(() => {});
+          void runIfRollingSyncDue(deps)
+            .then((cycle) => {
+              if (!cycle) {
+                void runRollingArticleCache(deps).catch(() => {});
+              }
+            })
+            .catch(() => {});
         }
       }
     };
@@ -145,8 +159,18 @@ export default function RootLayout() {
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        emitDbChange(['stories', 'feed_items', 'articles', 'meta']);
         const deps = buildSyncRuntimeDeps();
         void flushOutbox(deps).catch(() => {});
+        void metaRepo
+          .getNumber(LAST_ROLLING_SYNC_META_KEY, 0)
+          .then((ts) => {
+            if (ts > 0) {
+              useSyncStore.getState().setLastRollingSyncAt(ts);
+            }
+          })
+          .catch(() => {});
+        void runIfRollingSyncDue(deps).catch(() => {});
       }
     });
 
@@ -159,10 +183,22 @@ export default function RootLayout() {
     };
   }, [isAppReady, bootError]);
 
-  // Register / update background rolling sync whenever schedule changes post-boot
+  // Register / update OS background task and foreground periodic check whenever schedule changes
   useEffect(() => {
     if (!isAppReady || bootError) return;
-    void registerBackgroundSyncTask(bgRefreshInterval, () => buildSyncRuntimeDeps()).catch(() => {});
+    void registerBackgroundSyncTask(bgRefreshInterval).catch(() => {});
+
+    if (bgRefreshInterval === 'manual') return;
+
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      const deps = buildSyncRuntimeDeps();
+      void runIfRollingSyncDue(deps).catch(() => {});
+    }, FOREGROUND_SYNC_CHECK_INTERVAL_MS);
+
+    return () => {
+      clearInterval(timer);
+    };
   }, [isAppReady, bootError, bgRefreshInterval]);
 
   return (

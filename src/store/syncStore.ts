@@ -227,7 +227,14 @@ export function buildSyncRuntimeDeps(overrides?: Partial<SyncRuntimeDeps>): Sync
         const store = useSyncStore.getState();
         store.setRollingSyncing(syncing);
         if (!syncing) {
-          store.setLastRollingSyncAt(Date.now());
+          void metaRepo
+            .getNumber(LAST_ROLLING_SYNC_META_KEY, 0, overrides?.db)
+            .then((ts) => {
+              if (ts > 0) {
+                store.setLastRollingSyncAt(ts);
+              }
+            })
+            .catch(() => {});
         }
       }),
     onOutboxFlushStateChange:

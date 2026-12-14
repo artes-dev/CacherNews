@@ -39,7 +39,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     ['expo-sqlite', { enableFTS: true }],
     ['expo-secure-store', { configureAndroidBackup: false }],
-    'expo-background-fetch',
+    'expo-background-task',
     './plugins/withFoldableAndroid',
     './plugins/withFlightSyncForegroundService',
     './plugins/withAndroidReleaseSigning',
