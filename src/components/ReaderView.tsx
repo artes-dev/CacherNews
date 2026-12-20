@@ -21,6 +21,7 @@ import { getSharedFileStorage } from '@/store/syncStore';
 import type { ThemeTokens } from '@/theme/tokens';
 import type { TypographyMetrics } from '@/theme/typography';
 import type { FileStorageAdapter } from '@/utils/fileStorage';
+import { extractDomain } from '@/utils/urlNormalizer';
 import { TypographyPopover } from './TypographyPopover';
 
 type WebViewShouldStartLoadRequest = Parameters<
@@ -386,6 +387,7 @@ export function ReaderView({
   );
 
   const hasRawHtml = Boolean(article?.raw_html_path);
+  const offlineSourceDomain = extractDomain(article?.final_url ?? article?.url ?? liveUrl);
   const isCachedOffline = article?.status === 'cached';
 
   const handleOpenInBrowser = useCallback(async () => {
@@ -676,6 +678,20 @@ export function ReaderView({
                 {rawMode ? 'Raw HTML' : 'Reader'}
               </Text>
             </Pressable>
+          )}
+          {offlineSourceDomain && (
+            <Text
+              numberOfLines={1}
+              style={{
+                color: theme.textSecondary,
+                fontSize: 11,
+                fontWeight: '500',
+                maxWidth: 160,
+                marginLeft: 4,
+              }}
+            >
+              {offlineSourceDomain}
+            </Text>
           )}
         </View>
 

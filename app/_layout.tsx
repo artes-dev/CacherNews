@@ -235,11 +235,15 @@ export default function RootLayout() {
               <Stack.Screen name="search" />
               <Stack.Screen name="user/[id]" />
               <Stack.Screen name="settings" />
+              <Stack.Screen name="contact" />
             </Stack>
 
             <StatusSheet
               onOpenOutbox={() => {
                 router.push('/outbox');
+              }}
+              onOpenContact={() => {
+                router.push('/contact');
               }}
             />
             <OnboardingModal />

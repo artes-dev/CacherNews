@@ -2,10 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -19,6 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SplitLayout } from '@/components/SplitLayout';
 import { StatusDot } from '@/components/StatusDot';
+import { APP_CONTACT } from '@/constants/contact';
 import { getDb } from '@/db/client';
 import { emitDbChange } from '@/db/eventBus';
 import { CURRENT_SCHEMA_VERSION } from '@/db/migrations';
@@ -67,6 +70,7 @@ type SettingsCategoryId =
   | 'typography'
   | 'foldable'
   | 'storage'
+  | 'contact'
   | 'about';
 
 const CATEGORIES: ReadonlyArray<{
@@ -80,6 +84,7 @@ const CATEGORIES: ReadonlyArray<{
   { id: 'typography', title: 'Typography & Reading', icon: 'text-outline' },
   { id: 'foldable', title: 'Foldable & Navigation', icon: 'tablet-landscape-outline' },
   { id: 'storage', title: 'Storage & Diagnostics', icon: 'server-outline' },
+  { id: 'contact', title: 'Contact Us', icon: 'mail-outline' },
   { id: 'about', title: 'About', icon: 'information-circle-outline' },
 ];
 
@@ -136,6 +141,7 @@ export default function SettingsScreen() {
     typography: false,
     foldable: false,
     storage: false,
+    contact: false,
     about: false,
   });
 
@@ -217,8 +223,10 @@ export default function SettingsScreen() {
         return `${settings.dualPaneEnabled ? `Dual ${settings.splitRatio}` : 'Single pane'} • FAB ${settings.fabHandedness}`;
       case 'storage':
         return `${formatBytes(storageStats.totalBytes + dbSizeBytes)} used`;
+      case 'contact':
+        return `${APP_CONTACT.publisherName} • ${APP_CONTACT.email}`;
       case 'about':
-        return `v${Constants.expoConfig?.version ?? '1.0.0'} • DB v${CURRENT_SCHEMA_VERSION}`;
+        return `v${Constants.expoConfig?.version ?? '1.0.0'} • ${APP_CONTACT.publisherName}`;
     }
   };
 
@@ -1315,9 +1323,120 @@ export default function SettingsScreen() {
         );
       }
 
+      case 'contact':
+        return (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Text style={[styles.cardHeader, { color: theme.textSecondary, fontSize: type.sizes.xs }]}>
+              DEVELOPER CONTACT INFORMATION
+            </Text>
+
+            <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
+              <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
+                Publisher
+              </Text>
+              <Text selectable style={{ color: theme.textSecondary, fontSize: type.sizes.meta }}>
+                {APP_CONTACT.publisherName}
+              </Text>
+            </View>
+
+            <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
+              <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
+                Email
+              </Text>
+              <Pressable
+                onPress={() => {
+                  void Linking.openURL(APP_CONTACT.mailtoUrl).catch(() => {
+                    Alert.alert('Contact Email', APP_CONTACT.email);
+                  });
+                }}
+                hitSlop={6}
+              >
+                <Text selectable style={{ color: theme.accent, fontSize: type.sizes.meta, fontWeight: '700' }}>
+                  {APP_CONTACT.email}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
+              <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
+                Website
+              </Text>
+              <Pressable
+                onPress={() => {
+                  void WebBrowser.openBrowserAsync(APP_CONTACT.contactUrl).catch(() => {
+                    void Linking.openURL(APP_CONTACT.contactUrl).catch(() => {});
+                  });
+                }}
+                hitSlop={6}
+              >
+                <Text selectable style={{ color: theme.accent, fontSize: type.sizes.caption, fontWeight: '600' }}>
+                  cachernews.app/contact
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={[styles.settingBlock, { borderBottomColor: theme.border }]}>
+              <Text style={{ color: theme.textSecondary, fontSize: type.sizes.caption, lineHeight: type.lineHeights.caption }}>
+                {APP_CONTACT.appName} is an independent news aggregator and offline reader for Hacker News,
+                published by {APP_CONTACT.publisherName}. Every story credits its original publisher domain and author.
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                void Linking.openURL(APP_CONTACT.mailtoUrl).catch(() => {
+                  Alert.alert('Contact Email', APP_CONTACT.email);
+                });
+              }}
+              style={[styles.primaryBtn, { backgroundColor: theme.accent, marginTop: 12 }]}
+            >
+              <Text style={{ color: theme.accentText, fontSize: type.sizes.meta, fontWeight: '700' }}>
+                Email {APP_CONTACT.email}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/contact')}
+              style={[styles.linkRow, { paddingTop: 14 }]}
+            >
+              <Text style={{ color: theme.accent, fontSize: type.sizes.body, fontWeight: '600', flex: 1 }}>
+                Open Full Contact Us Page
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={theme.accent} />
+            </Pressable>
+          </View>
+        );
+
       case 'about':
         return (
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
+              <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
+                Publisher
+              </Text>
+              <Text selectable style={{ color: theme.textSecondary, fontSize: type.sizes.meta }}>
+                {APP_CONTACT.publisherName}
+              </Text>
+            </View>
+
+            <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
+              <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
+                Contact Email
+              </Text>
+              <Pressable
+                onPress={() => {
+                  void Linking.openURL(APP_CONTACT.mailtoUrl).catch(() => {
+                    Alert.alert('Contact Email', APP_CONTACT.email);
+                  });
+                }}
+                hitSlop={6}
+              >
+                <Text selectable style={{ color: theme.accent, fontSize: type.sizes.meta, fontWeight: '700' }}>
+                  {APP_CONTACT.email}
+                </Text>
+              </Pressable>
+            </View>
+
             <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
               <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
                 App Version
@@ -1344,6 +1463,16 @@ export default function SettingsScreen() {
                 Powered by the Official Hacker News Firebase API (hacker-news.firebaseio.com) and Algolia HN Search API (hn.algolia.com). Not affiliated with Y Combinator.
               </Text>
             </View>
+
+            <Pressable
+              onPress={() => router.push('/contact')}
+              style={[styles.linkRow, { borderBottomColor: theme.border, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12 }]}
+            >
+              <Text style={{ color: theme.accent, fontSize: type.sizes.body, fontWeight: '700', flex: 1 }}>
+                Contact Us &amp; Publishing Sources
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={theme.accent} />
+            </Pressable>
 
             <Pressable
               onPress={() => useSyncStore.getState().setOnboardingOpen(true)}
@@ -1472,16 +1601,21 @@ export default function SettingsScreen() {
       {renderHeader()}
       <ScrollView contentContainerStyle={styles.compactScroll}>
         {CATEGORIES.map((cat) => {
-          const isOpen = expandedCompact[cat.id];
+          const isContactRoute = cat.id === 'contact';
+          const isOpen = !isContactRoute && expandedCompact[cat.id];
           return (
             <View key={cat.id} style={styles.compactSection}>
               <Pressable
-                onPress={() =>
+                onPress={() => {
+                  if (isContactRoute) {
+                    router.push('/contact');
+                    return;
+                  }
                   setExpandedCompact((prev) => ({
                     ...prev,
                     [cat.id]: !prev[cat.id],
-                  }))
-                }
+                  }));
+                }}
                 style={[
                   styles.compactHeader,
                   { backgroundColor: theme.surface, borderColor: theme.border },
@@ -1502,7 +1636,7 @@ export default function SettingsScreen() {
                   </Text>
                 </View>
                 <Ionicons
-                  name={isOpen ? 'chevron-up' : 'chevron-down'}
+                  name={isContactRoute ? 'chevron-forward' : isOpen ? 'chevron-up' : 'chevron-down'}
                   size={18}
                   color={theme.textSecondary}
                 />

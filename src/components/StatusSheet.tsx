@@ -9,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { APP_CONTACT } from '@/constants/contact';
 import { articlesRepo, metaRepo, outboxRepo } from '@/db/repositories';
 import type { StorageStats } from '@/db/types';
 import { useDbSubscription } from '@/hooks/useDbSubscription';
@@ -26,6 +27,7 @@ export interface StatusSheetProps {
   visible?: boolean;
   onClose?: () => void;
   onOpenOutbox?: () => void;
+  onOpenContact?: () => void;
 }
 
 interface SheetStats {
@@ -48,7 +50,7 @@ const EMPTY_STATS: SheetStats = {
   outbox: { votes: 0, comments: 0, failed: 0 },
 };
 
-export function StatusSheet({ visible, onClose, onOpenOutbox }: StatusSheetProps) {
+export function StatusSheet({ visible, onClose, onOpenOutbox, onOpenContact }: StatusSheetProps) {
   const theme = useTheme();
   const type = useTypography();
   const { isEffectivelyOnline, isConnected, networkType, manualOfflineMode } = useNetworkStatus();
@@ -339,6 +341,32 @@ export function StatusSheet({ visible, onClose, onOpenOutbox }: StatusSheetProps
                 >
                   {isRollingSyncing ? 'Syncing Rolling Cache...' : 'Refresh Rolling Cache Now'}
                 </Text>
+              </Pressable>
+            )}
+            {onOpenContact && (
+              <Pressable
+                onPress={() => {
+                  closeSheet();
+                  onOpenContact();
+                }}
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.surfaceSecondary, borderColor: theme.border, marginTop: 10, marginBottom: 0 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Contact Us"
+              >
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1, paddingRight: 12 }}>
+                    <Text style={{ color: theme.textPrimary, fontSize: type.sizes.body, fontWeight: '600' }}>
+                      Contact Us
+                    </Text>
+                    <Text style={{ color: theme.textSecondary, fontSize: type.sizes.caption, marginTop: 2 }}>
+                      {APP_CONTACT.publisherName} • {APP_CONTACT.email}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+                </View>
               </Pressable>
             )}
           </ScrollView>
