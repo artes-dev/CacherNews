@@ -1,6 +1,6 @@
 import type { DbExecutor } from './types';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 const SCHEMA_V1_SQL = `
 CREATE TABLE IF NOT EXISTS kv_meta (
@@ -228,6 +228,28 @@ export async function runMigrations(db: DbExecutor): Promise<void> {
          VALUES ('schema_version', ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
         ['1', now]
+      );
+    });
+  }
+
+  if (currentVersion < 2) {
+    // Older Expo exclusive transactions didn't inherit foreign_keys=ON.
+    // Files were pruned, but their article rows still consumed the cache budget.
+    await db.withTransactionAsync(async (tx) => {
+      await tx.execAsync(`
+        DELETE FROM fts_articles WHERE rowid IN (
+          SELECT story_id FROM articles WHERE story_id NOT IN (SELECT id FROM stories)
+        );
+        DELETE FROM fts_comments WHERE rowid IN (
+          SELECT id FROM comments WHERE story_id NOT IN (SELECT id FROM stories)
+        );
+        DELETE FROM articles WHERE story_id NOT IN (SELECT id FROM stories);
+        DELETE FROM comments WHERE story_id NOT IN (SELECT id FROM stories);
+        DELETE FROM feed_items WHERE story_id NOT IN (SELECT id FROM stories);
+      `);
+      await tx.runAsync(
+        `UPDATE kv_meta SET value = '2', updated_at = ? WHERE key = 'schema_version'`,
+        [Date.now()]
       );
     });
   }

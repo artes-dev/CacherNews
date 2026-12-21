@@ -543,6 +543,120 @@ describe('Hourly Background Sync & Caching', () => {
       expect(dueAgain?.rolling.storiesSkippedDelta).toBe(2);
     });
 
+    it('resumes unfinished article work while the thread refresh is still fresh', async () => {
+      await metaRepo.set(LAST_ROLLING_SYNC_META_KEY, String(Date.now()), db);
+      const ids = [11, 12, 13, 14, 15, 16];
+      const url = (id: number) => `https://resume.example/${id}`;
+      await storiesRepo.upsertStories(ids.map(id => ({
+        id, title: 'Resume', url: url(id), author: 'a', time: 1,
+      })), db);
+      await storiesRepo.replaceFeedItems('top', ids, Date.now(), db);
+      for (const id of ids) await storiesRepo.markCommentsSynced(id, 0, Date.now(), db);
+      for (const id of [12, 13, 14, 15]) {
+        await articlesRepo.upsertArticle({
+          story_id: id, url: url(id), status: id === 15 ? 'cached' : 'failed',
+          http_status: id === 14 ? 404 : 503,
+          fetched_at: id === 13 ? Date.now() : Date.now() - 3600000,
+        }, db);
+      }
+      await storiesRepo.setHidden(16, true, db);
+      const fetch = vi.fn(async (input: string) =>
+        htmlResponse('<article><p>' + 'Ready offline. '.repeat(40) + '</p></article>', input));
+      vi.stubGlobal('fetch', fetch);
+      await runIfRollingSyncDue(makeDeps());
+      expect(fetch.mock.calls.map(([input]) => input).sort()).toEqual([url(11), url(12)]);
+      expect((await articlesRepo.getStorageStats(db)).cachedArticleCount).toBe(3);
+    });
+
+    it('saves first-screen articles while comments are blocked and drains stories published later', async () => {
+      const ids = Array.from({ length: 25 }, (_, i) => i + 1);
+      let release!: () => void;
+      const blocked = new Promise<void>(resolve => { release = resolve; });
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (url.endsWith('/topstories.json')) return jsonResponse(ids);
+        const id = Number(url.match(/(\d+)(?:\.json)?$/)?.[1]);
+        if (url.includes('/items/')) await blocked;
+        if (url.startsWith('https://early.example/')) {
+          return htmlResponse(`<article><p>${'Article body. '.repeat(30)}</p></article>`, url);
+        }
+        return jsonResponse({ id, title: 'A', descendants: 1, url: `https://early.example/${id}`,
+          children: [{ id: id + 1000, text: 'Comment' }] });
+      }));
+      const cycle = runBackgroundSyncCycle(makeDeps());
+      try {
+        await vi.waitFor(async () => {
+          const early = await storiesRepo.getStoryById(1, db);
+          expect(early).toMatchObject({ article_status: 'cached', comments_cached: 0 });
+        }, { timeout: 700 });
+      } finally {
+        release();
+        await cycle;
+      }
+      expect((await cycle).articles?.cached).toBe(25);
+      const rows = await storiesRepo.getFeedStories('top', {}, db);
+      expect(rows.filter(row => row.article_status === 'cached' && row.comments_cached)).toHaveLength(25);
+    });
+
+    it('keeps both feeds when a tab opens during a different refresh', async () => {
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (url.endsWith('/topstories.json')) return jsonResponse([101]);
+        if (url.endsWith('/newstories.json')) return jsonResponse([202]);
+        const id = url.includes('101') ? 101 : 202;
+        if (url.startsWith('https://race.example/')) {
+          return htmlResponse(`<article><p>${'Article body. '.repeat(30)}</p></article>`, url);
+        }
+        return jsonResponse({ id, title: 'Race', descendants: 0, url: `https://race.example/${id}`, children: [] });
+      }));
+      await Promise.all([
+        runBackgroundSyncCycle(makeDeps(), { isBackground: false }),
+        runBackgroundSyncCycle(makeDeps(), { isBackground: false, feeds: ['new'] }),
+      ]);
+      for (const feed of ['top', 'new'] as const) {
+        const rows = await storiesRepo.getFeedStories(feed, {}, db);
+        expect(rows[0]).toMatchObject({ article_status: 'cached', comments_cached: 1 });
+      }
+    });
+
+    it('leaves failed thread refreshes due and retries failed articles once on explicit refresh', async () => {
+      const url = 'https://blocked.example/article';
+      let articleCalls = 0;
+      let failFeed = true;
+      vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+        if (input.endsWith('/topstories.json')) return jsonResponse([100], failFeed ? 503 : 200);
+        if (input === url) {
+          articleCalls++;
+          return jsonResponse({}, 403);
+        }
+        return jsonResponse({ id: 100, url, title: 'Blocked', descendants: 0, children: [] });
+      }));
+      await runBackgroundSyncCycle(makeDeps());
+      expect(await metaRepo.get(LAST_ROLLING_SYNC_META_KEY, db)).toBeNull();
+      failFeed = false;
+      await runIfRollingSyncDue(makeDeps());
+      expect(articleCalls).toBe(1);
+      await runIfRollingSyncDue(makeDeps());
+      expect(articleCalls).toBe(1);
+      await runBackgroundSyncCycle(makeDeps(), { force: true, isBackground: false });
+      expect(articleCalls).toBe(2);
+    });
+
+    it('repairs a header-only feed on resume without downloading an already cached article again', async () => {
+      const url = 'https://ready.example/120';
+      await storiesRepo.upsertStories([{ id: 120, title: 'Ready', time: 1, author: 'a', url }], db);
+      await storiesRepo.replaceFeedItems('top', [120], Date.now(), db);
+      await articlesRepo.upsertArticle({ story_id: 120, status: 'cached', url }, db);
+      await metaRepo.set(LAST_ROLLING_SYNC_META_KEY, String(Date.now()), db);
+      const fetch = vi.fn(async (input: string) => {
+        if (input.endsWith('/topstories.json')) return jsonResponse([120]);
+        return jsonResponse({ id: 120, url, title: 'Ready', descendants: 1,
+          children: [{ id: 121, text: 'Restored' }] });
+      });
+      vi.stubGlobal('fetch', fetch);
+      await runIfRollingSyncDue(makeDeps());
+      expect((await storiesRepo.getStoryById(120, db))?.comments_cached).toBe(1);
+      expect(fetch.mock.calls.map(([input]) => input)).not.toContain(url);
+    });
+
     it('aborts cleanly on mid-run Wi-Fi drop (when bgWifiOnly is on) and on OS expiration signal', async () => {
       // Seed 3 uncached stories
       await storiesRepo.upsertStories(

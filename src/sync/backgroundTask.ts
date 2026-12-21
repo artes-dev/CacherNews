@@ -7,12 +7,14 @@ import { buildSyncRuntimeDeps } from '../store/syncStore';
 import { isFlightSyncRunning } from './flightSync';
 import {
   LAST_ROLLING_SYNC_META_KEY,
+  isRollingSyncRunning,
   runRollingArticleCache,
   runRollingSync,
   type RollingArticleCacheResult,
 } from './rollingSync';
 import {
   isNetworkOnline,
+  type RollingSyncOptions,
   type RollingSyncResult,
   type SyncRuntimeDeps,
   type SyncRuntimeSettings,
@@ -31,10 +33,8 @@ const MIN_ARTICLE_BUDGET_MS = 5_000;
 
 export type BackgroundSyncDepsProvider = () => Promise<SyncRuntimeDeps> | SyncRuntimeDeps;
 
-export interface BackgroundSyncCycleOptions {
-  isBackground?: boolean;
-  signal?: AbortSignal;
-  maxDurationMs?: number;
+export interface BackgroundSyncCycleOptions extends RollingSyncOptions {
+  onThreadsReady?: () => void;
 }
 
 export interface BackgroundSyncCycleResult {
@@ -115,7 +115,8 @@ export async function runBackgroundSyncCycle(
   const isBackground = options.isBackground ?? true;
   const budgetMs = options.maxDurationMs ?? (isBackground ? BACKGROUND_SYNC_BUDGET_MS : undefined);
 
-  if (isBackground && isFlightSyncRunning()) {
+  if (isFlightSyncRunning()) {
+    options.onThreadsReady?.();
     return {
       rolling: {
         skipped: true,
@@ -150,37 +151,55 @@ export async function runBackgroundSyncCycle(
       ? setTimeout(() => controller.abort(), budgetMs)
       : null;
 
-  try {
-    const rolling = await runRollingSync(deps, {
-      isBackground,
-      signal: controller.signal,
+  const { force } = options;
+  const settings = deps.getSettings();
+  const feeds = options.feeds ?? settings.autoIncludeFeeds;
+  const limit = options.limit ?? settings.rollingDepth;
+  const syncOptions = { feeds, limit, force, isBackground, signal: controller.signal };
+  // A forced refresh retries failures once, even across overlapping feed snapshots.
+  const attemptedIds = new Set<number>();
+  let articlePass: Promise<void> | undefined;
+  const totals: { articles: RollingArticleCacheResult | null } = { articles: null };
+
+  // Start as soon as headers commit. Never hold up the next thread chunk
+  // while an article host is slow. A final scan covers late arrivals.
+  const drainArticles = async () => {
+    if (controller.signal.aborted) return;
+    if (budgetMs && budgetMs > 0 && budgetMs - (Date.now() - startedAt) < MIN_ARTICLE_BUDGET_MS) return;
+    const pass = await runRollingArticleCache(deps, {
+      ...syncOptions,
+      attemptedIds,
     });
-
-    if (rolling.skipped || controller.signal.aborted) {
-      return {
-        rolling,
-        articles: null,
-        aborted: controller.signal.aborted,
-        durationMs: Date.now() - startedAt,
-      };
+    const { articles } = totals;
+    if (!articles || !articles.attempted) {
+      totals.articles = pass;
+    } else {
+      articles.attempted += pass.attempted;
+      articles.cached += pass.cached;
+      articles.failed += pass.failed;
+      articles.skippedCap = pass.skippedCap;
+      articles.durationMs += pass.durationMs;
     }
-
-    let articles: RollingArticleCacheResult | null = null;
-    const elapsedMs = Date.now() - startedAt;
-    const remainingBudgetMs =
-      typeof budgetMs === 'number' && budgetMs > 0 ? Math.max(0, budgetMs - elapsedMs) : undefined;
-
-    if (remainingBudgetMs === undefined || remainingBudgetMs >= MIN_ARTICLE_BUDGET_MS) {
-      articles = await runRollingArticleCache(deps, {
-        isBackground,
-        signal: controller.signal,
-        maxDurationMs: remainingBudgetMs,
-      });
+  };
+  const onFeedReady = () => {
+    if (!articlePass) {
+      // Retry any early scan error on the final pass.
+      articlePass = drainArticles()
+        .catch(() => {})
+        .finally(() => { articlePass = undefined; });
     }
+  };
 
+  try {
+    const rolling = await runRollingSync(deps, syncOptions, onFeedReady);
+    options.onThreadsReady?.();
+    await articlePass;
+    if (!rolling.skipped) await drainArticles();
+
+    const { articles } = totals;
     const durationMs = Date.now() - startedAt;
 
-    if (isBackground) {
+    if (isBackground && !rolling.skipped) {
       const secs = (durationMs / 1000).toFixed(1);
       const articleSummary = articles
         ? articles.skipped
@@ -213,6 +232,8 @@ export async function runBackgroundSyncCycle(
       durationMs,
     };
   } finally {
+    controller.abort();
+    await articlePass?.catch(() => {});
     if (budgetTimer !== null) {
       clearTimeout(budgetTimer);
     }
@@ -230,21 +251,32 @@ export async function runIfRollingSyncDue(
   if (settings.manualOfflineMode || settings.bgRefreshInterval === 'manual') {
     return null;
   }
-  if (isFlightSyncRunning()) {
+  if (isFlightSyncRunning() || isRollingSyncRunning()) {
     return null;
   }
 
   const db = deps.db ?? getDb();
   const lastSyncAt = await metaRepo.getNumber(LAST_ROLLING_SYNC_META_KEY, 0, db);
-  if (!isRollingSyncDue(lastSyncAt, settings.bgRefreshInterval, options.now)) {
-    return null;
-  }
-
   const net = await deps.getNetworkState();
   if (!isNetworkOnline(net)) {
     return null;
   }
 
+  if (!isRollingSyncDue(lastSyncAt, settings.bgRefreshInterval, options.now)) {
+    // The timestamp only covers threads. A background budget or process death
+    // may have interrupted articles, or left a feed with only its headers.
+    const feeds = settings.autoIncludeFeeds;
+    const incomplete = await db.getFirstAsync<{ missing: number }>(
+      `SELECT 1 AS missing FROM feed_items f JOIN stories s ON s.id = f.story_id
+       WHERE f.feed_type IN (${feeds.map(() => '?').join(',')})
+         AND f.rank <= ? AND s.comments_cached = 0 LIMIT 1`,
+      [...feeds, settings.rollingDepth]
+    );
+    if (!incomplete) {
+      await runRollingArticleCache(deps);
+      return null;
+    }
+  }
   return await runBackgroundSyncCycle(deps, { isBackground: false });
 }
 

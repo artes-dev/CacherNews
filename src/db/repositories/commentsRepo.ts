@@ -10,53 +10,49 @@ export const commentsRepo = {
     db: DbExecutor = getDb()
   ): Promise<void> {
     await db.withTransactionAsync(async (tx) => {
-      const existing = await tx.getAllAsync<{ id: number; is_upvoted: number }>(
-        `SELECT id, is_upvoted FROM comments WHERE story_id = ? AND is_pending = 0`,
+      const upvoted = await tx.getAllAsync<{ id: number }>(
+        `SELECT id FROM comments WHERE story_id = ? AND is_pending = 0 AND is_upvoted = 1`,
         [storyId]
       );
-      const upvotedIds = new Set<number>();
-      for (const row of existing) {
-        if (row.is_upvoted === 1) upvotedIds.add(row.id);
-        await tx.runAsync(`DELETE FROM fts_comments WHERE rowid = ?`, [row.id]);
-      }
-
+      const upvotedIds = new Set(upvoted.map(row => row.id));
+      await tx.runAsync(
+        `DELETE FROM fts_comments WHERE rowid IN (
+           SELECT id FROM comments WHERE story_id = ? AND is_pending = 0
+         )`,
+        [storyId]
+      );
       await tx.runAsync(`DELETE FROM comments WHERE story_id = ? AND is_pending = 0`, [storyId]);
 
-      for (const comment of comments) {
-        const plainText = comment.plain_text ?? htmlToPlainText(comment.text ?? '');
-        const isUpvoted = comment.is_upvoted ?? (upvotedIds.has(comment.id) ? 1 : 0);
-
+      // Bound SQLite parameters and avoid thousands of native round trips per feed.
+      for (let offset = 0; offset < comments.length; offset += 64) {
+        const batch = comments.slice(offset, offset + 64);
         await tx.runAsync(
           `INSERT INTO comments (
              id, story_id, parent_id, author, text, plain_text,
              time, depth, position, is_dead, is_deleted, is_upvoted, is_pending, outbox_id
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)`,
-          [
+           ) VALUES ${batch.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)').join(',')}`,
+          batch.flatMap(comment => [
             comment.id,
             storyId,
             comment.parent_id,
             comment.author ?? null,
             comment.text ?? null,
-            plainText,
+            comment.plain_text ?? htmlToPlainText(comment.text ?? ''),
             comment.time,
             comment.depth,
             comment.position,
             comment.is_dead ?? 0,
             comment.is_deleted ?? 0,
-            isUpvoted,
-          ]
+            comment.is_upvoted ?? (upvotedIds.has(comment.id) ? 1 : 0),
+          ])
         );
-
-        if (plainText.trim().length > 0 && comment.is_deleted !== 1) {
-          await tx.runAsync(`DELETE FROM fts_comments WHERE rowid = ?`, [comment.id]);
-          await tx.runAsync(
-            `INSERT INTO fts_comments (rowid, story_id, author, plain_text)
-             VALUES (?, ?, ?, ?)`,
-            [comment.id, storyId, comment.author ?? '', plainText]
-          );
-        }
       }
+      await tx.runAsync(
+        `INSERT OR REPLACE INTO fts_comments (rowid, story_id, author, plain_text)
+         SELECT id, story_id, COALESCE(author, ''), plain_text FROM comments
+         WHERE story_id = ? AND is_pending = 0 AND is_deleted = 0 AND TRIM(plain_text) != ''`,
+        [storyId]
+      );
     });
 
     emitDbChange(['comments'], storyId);

@@ -101,12 +101,12 @@ export const storiesRepo = {
   ): Promise<void> {
     await db.withTransactionAsync(async (tx) => {
       await tx.runAsync(`DELETE FROM feed_items WHERE feed_type = ?`, [feedType]);
-      for (let i = 0; i < storyIds.length; i++) {
-        const storyId = storyIds[i]!;
+      for (let offset = 0; offset < storyIds.length; offset += 200) {
+        const batch = storyIds.slice(offset, offset + 200);
         await tx.runAsync(
           `INSERT OR REPLACE INTO feed_items (feed_type, story_id, rank, fetched_at)
-           VALUES (?, ?, ?, ?)`,
-          [feedType, storyId, i + 1, fetchedAt]
+           VALUES ${batch.map(() => '(?, ?, ?, ?)').join(',')}`,
+          batch.flatMap((id, i) => [feedType, id, offset + i + 1, fetchedAt])
         );
       }
     });
@@ -333,13 +333,10 @@ export const storiesRepo = {
       if (pruneIds.length === 0) return;
 
       for (const id of pruneIds) {
-        const commentRows = await tx.getAllAsync<{ id: number }>(
-          `SELECT id FROM comments WHERE story_id = ?`,
+        await tx.runAsync(
+          `DELETE FROM fts_comments WHERE rowid IN (SELECT id FROM comments WHERE story_id = ?)`,
           [id]
         );
-        for (const c of commentRows) {
-          await tx.runAsync(`DELETE FROM fts_comments WHERE rowid = ?`, [c.id]);
-        }
 
         const article = await tx.getFirstAsync<{
           extracted_html_path: string | null;
@@ -359,6 +356,11 @@ export const storiesRepo = {
 
         await tx.runAsync(`DELETE FROM fts_stories WHERE rowid = ?`, [id]);
         await tx.runAsync(`DELETE FROM fts_articles WHERE rowid = ?`, [id]);
+        // Expo uses a separate connection for exclusive transactions. Its
+        // foreign key setting can differ from the startup connection.
+        await tx.runAsync(`DELETE FROM feed_items WHERE story_id = ?`, [id]);
+        await tx.runAsync(`DELETE FROM comments WHERE story_id = ?`, [id]);
+        await tx.runAsync(`DELETE FROM articles WHERE story_id = ?`, [id]);
         await tx.runAsync(`DELETE FROM stories WHERE id = ?`, [id]);
       }
     });

@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://cachernews.app"><strong>Website (cachernews.app)</strong></a> ·
-  <a href="https://github.com/artes-dev/CacherNews/releases">Releases (v1.3.1)</a> ·
+  <a href="https://github.com/artes-dev/CacherNews/releases">Releases (v1.3.2)</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#why-cachernews">Features</a> ·
   <a href="https://cachernews.app/privacy">Privacy Policy</a> ·
@@ -89,7 +89,7 @@ Browse live websites when connected, read clean offline articles with cached ima
 - **One-Tap Flight Sync (`100` / `200` / `500` threads):** Tap **Go Offline** before boarding a flight. CacherNews batch-downloads stories, nested comment trees, and readable versions of linked web pages (including GitHub READMEs, ArXiv abstracts, PDFs, and YouTube metadata)—with live progress, Pause/Resume, Cancel, and Retry Failed controls.
 - **Glanceable Status &amp; Story Cache Dots:**
   - **Top bar dot:** **Green** when online (live sites open in WebView and background caching runs); **Red** when offline (serves cached Reader / Raw HTML and queues votes &amp; replies). Tap anytime to inspect cache stats, disk size, or toggle **Manual Offline Mode**.
-  - **Story card dots:** **Green** = comments &amp; article cached; **Amber** = comments cached, article pending; **Red** = article failed (tap to inspect or retry); **Gray** = not cached yet.
+  - **Story card dots:** **Green** = comments &amp; article cached; **Amber** = only the article or comments are cached; **Red** = article failed (tap to inspect or retry); **Gray** = not cached yet.
 - **Live WebView Online, Clean Reader Offline:** Browse full live websites in an integrated WebView while online, and read distraction-free extracted articles (with cached images and a Raw HTML fallback) whenever you're offline—complete with `XS`–`XXL` text scaling, *Sans / Serif / Mono* fonts, and line-spacing controls.
 - **Vote &amp; Reply Without Signal:** Sign in with your Hacker News account and upvote or write replies completely offline. Pending actions show right inside the thread (`Queued • Will post when online`), can be edited or deleted anytime in the **Outbox Manager**, and post automatically in order once you reconnect (or only on Wi-Fi, if you prefer).
 - **Instant Full-Text Offline Search:** Search across cached story titles, every comment body, and downloaded article text in milliseconds—even in Airplane Mode—with optional online Algolia search when connected.

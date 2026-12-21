@@ -177,8 +177,8 @@ export function OnboardingModal() {
                     flex: 1,
                   }}
                 >
-                  <Text style={{ fontWeight: '700' }}>Amber</Text> — Comments cached; linked article
-                  pending download.
+                  <Text style={{ fontWeight: '700' }}>Amber</Text> — Either the article or the comments are
+                  still waiting to download.
                 </Text>
               </View>
 

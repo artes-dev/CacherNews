@@ -32,7 +32,12 @@ function yieldToEventLoop(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-let inFlightRollingSync: Promise<RollingSyncResult> | null = null;
+const ARTICLE_RETRY_DELAY_MS = 15 * 60 * 1000;
+const downloadingArticles = new Set<number>();
+let inFlightRollingSync: {
+  key: string;
+  promise: Promise<RollingSyncResult>;
+} | null = null;
 let inFlightArticleCache: {
   controller: AbortController;
   promise: Promise<RollingArticleCacheResult>;
@@ -48,9 +53,14 @@ export interface RollingArticleCacheResult {
   durationMs: number;
 }
 
+function rollingFeeds(deps: SyncRuntimeDeps, options: RollingSyncOptions): FeedType[] {
+  const feeds = options.feeds?.length ? options.feeds : deps.getSettings().autoIncludeFeeds;
+  return feeds.length ? [...new Set(feeds)] : ['top'];
+}
+
 interface FetchedThreadPayload {
   story: StoryInput;
-  comments: CommentInput[] | null; // null => delta skipped, keep existing comments
+  comments: CommentInput[] | null; // Keep existing comments on a delta skip or download failure.
   syncedDescendants: number;
 }
 
@@ -127,7 +137,8 @@ async function fetchFullThreadWithFallback(
 
 async function executeRollingSync(
   deps: SyncRuntimeDeps,
-  options: RollingSyncOptions = {}
+  options: RollingSyncOptions,
+  onFeedReady?: () => void
 ): Promise<RollingSyncResult> {
   const startedAt = Date.now();
   const db = deps.db ?? getDb();
@@ -179,33 +190,25 @@ async function executeRollingSync(
     };
   }
 
-  if (options.isBackground) {
-    const activeFlight = await syncJobsRepo.getActiveOrLatestJob('flight', db);
-    if (activeFlight && activeFlight.status === 'running') {
-      return {
-        skipped: true,
-        skipReason: 'flight_active',
-        feedsSynced: [],
-        storiesTotal: 0,
-        storiesFetched: 0,
-        storiesSkippedDelta: 0,
-        commentsSynced: 0,
-        prunedCount: 0,
-        errors: 0,
-        durationMs: Date.now() - startedAt,
-      };
-    }
+  const activeFlight = await syncJobsRepo.getActiveOrLatestJob('flight', db);
+  if (activeFlight && activeFlight.status === 'running') {
+    return {
+      skipped: true,
+      skipReason: 'flight_active',
+      feedsSynced: [],
+      storiesTotal: 0,
+      storiesFetched: 0,
+      storiesSkippedDelta: 0,
+      commentsSynced: 0,
+      prunedCount: 0,
+      errors: 0,
+      durationMs: Date.now() - startedAt,
+    };
   }
 
   const signal = options.signal;
   const limit = options.limit ?? settings.rollingDepth ?? 100;
-  const rawFeeds =
-    options.feeds && options.feeds.length > 0
-      ? options.feeds
-      : settings.autoIncludeFeeds.length > 0
-        ? settings.autoIncludeFeeds
-        : (['top'] as FeedType[]);
-  const feeds = [...new Set<FeedType>(rawFeeds)];
+  const feeds = rollingFeeds(deps, options);
   const timeoutMs = (settings.requestTimeoutSec ?? 12) * 1000;
   const headerPool = createConcurrencyPool(EAGER_HEADER_CONCURRENCY);
   const bgPool = createConcurrencyPool(BACKGROUND_ROLLING_CONCURRENCY);
@@ -294,6 +297,7 @@ async function executeRollingSync(
           }
         }
       });
+      onFeedReady?.();
     }
   }
 
@@ -303,6 +307,9 @@ async function executeRollingSync(
   let storiesSkippedDelta = 0;
   let commentsSynced = 0;
   let abortedEarly = Boolean(signal?.aborted);
+  const reportThreadProgress = (id: number, progress: number | null) => {
+    if (!downloadingArticles.has(id)) deps.onStoryProgress?.(id, progress);
+  };
 
   for (let offset = 0; offset < uniqueStoryIds.length; offset += PROGRESSIVE_CHUNK_SIZE) {
     if (signal?.aborted) {
@@ -310,14 +317,16 @@ async function executeRollingSync(
       break;
     }
 
-    if (offset > 0 && options.isBackground) {
+    if (offset > 0) {
+      const flight = await syncJobsRepo.getActiveOrLatestJob('flight', db);
       const currentSettings = deps.getSettings();
-      if (currentSettings.manualOfflineMode) {
+      if (currentSettings.manualOfflineMode || flight?.status === 'running') {
         abortedEarly = true;
         break;
       }
       const currentNet = await deps.getNetworkState();
-      if (!isNetworkOnline(currentNet) || (currentSettings.bgWifiOnly && currentNet.type !== 'wifi')) {
+      const wifiRequired = options.isBackground && currentSettings.bgWifiOnly;
+      if (!isNetworkOnline(currentNet) || (wifiRequired && currentNet.type !== 'wifi')) {
         abortedEarly = true;
         break;
       }
@@ -367,18 +376,22 @@ async function executeRollingSync(
           };
         }
 
-        deps.onStoryProgress?.(storyId, 0.15);
+        reportThreadProgress(storyId, 0.15);
         try {
           const payload = await fetchFullThreadWithFallback(storyId, fbHeader, timeoutMs, signal);
           storiesFetched++;
-          deps.onStoryProgress?.(storyId, payload.story.url ? 0.45 : 0.9);
+          reportThreadProgress(storyId, payload.story.url ? 0.45 : 0.9);
           return payload;
         } catch {
           if (!signal?.aborted) {
             errors++;
           }
-          deps.onStoryProgress?.(storyId, null);
-          return null;
+          reportThreadProgress(storyId, null);
+          // Even when both comment sources fail, retain the header so the
+          // linked article can be cached and the missing thread retried.
+          return fbHeader && !signal?.aborted
+            ? { story: normalizeFirebaseStory(fbHeader), comments: null, syncedDescendants: -1 }
+            : null;
         }
       }
     );
@@ -405,11 +418,12 @@ async function executeRollingSync(
       // Stream newly cached stories into feed_items incrementally as chunks complete
       if (offset >= EAGER_FIRST_SCREEN_COUNT) {
         await publishFeedItems();
+        onFeedReady?.();
       }
     }
 
     for (const storyId of chunkIds) {
-      deps.onStoryProgress?.(storyId, null);
+      reportThreadProgress(storyId, null);
     }
 
     if (signal?.aborted) {
@@ -455,7 +469,10 @@ async function executeRollingSync(
     }
 
     prunedCount = await storiesRepo.pruneUnbookmarked(keepIds, deps.fileStorage, db);
-    await metaRepo.set(LAST_ROLLING_SYNC_META_KEY, String(Date.now()), db);
+    // A partial refresh or a visit to another tab must not postpone the scheduled feeds.
+    if (errors === 0 && settings.autoIncludeFeeds.every(feed => feedIdsMap.has(feed))) {
+      await metaRepo.set(LAST_ROLLING_SYNC_META_KEY, String(Date.now()), db);
+    }
   }
 
   return {
@@ -479,10 +496,12 @@ export function stopRollingArticleCache(): void {
 
 export async function runRollingArticleCache(
   deps: SyncRuntimeDeps,
-  options: RollingSyncOptions = {}
+  options: RollingSyncOptions & { attemptedIds?: Set<number> } = {}
 ): Promise<RollingArticleCacheResult> {
-  if (inFlightArticleCache) {
-    return await inFlightArticleCache.promise;
+  // Another pass may have taken its snapshot before our feed was published.
+  // Serialize downloads, then query SQLite again for this caller's remaining work.
+  while (inFlightArticleCache) {
+    await inFlightArticleCache.promise.catch(() => {});
   }
 
   const controller = new AbortController();
@@ -567,17 +586,11 @@ export async function runRollingArticleCache(
     }
 
     const limit = options.limit ?? settings.rollingDepth ?? 100;
-    const rawFeeds =
-      options.feeds && options.feeds.length > 0
-        ? options.feeds
-        : settings.autoIncludeFeeds.length > 0
-          ? settings.autoIncludeFeeds
-          : (['top'] as FeedType[]);
-    const feeds = [...new Set<FeedType>(rawFeeds)];
+    const feeds = rollingFeeds(deps, options);
     const placeholders = feeds.map(() => '?').join(',');
 
     // Select up to `limit` stories per active feed whose linked articles are not yet cached
-    const candidates = await db.getAllAsync<{ id: number; url: string }>(
+    const rows = await db.getAllAsync<{ id: number; url: string }>(
       `SELECT s.id, s.url
        FROM (
          SELECT story_id, MIN(rank) AS best_rank
@@ -592,10 +605,14 @@ export async function runRollingArticleCache(
        WHERE s.url IS NOT NULL
          AND TRIM(s.url) != ''
          AND h.story_id IS NULL
-         AND (a.status IS NULL OR a.status = 'pending')
-       ORDER BY f.best_rank ASC`,
-      [...feeds, limit]
+         AND (a.status IS NULL OR a.status = 'pending'
+           OR (a.status = 'failed' AND (? OR (
+             a.fetched_at <= ? AND (a.http_status IS NULL OR a.http_status IN (408, 429) OR a.http_status >= 500)
+           ))))
+       ORDER BY CASE WHEN a.status = 'failed' THEN 1 ELSE 0 END, f.best_rank ASC`,
+      [...feeds, limit, options.force ? 1 : 0, Date.now() - ARTICLE_RETRY_DELAY_MS]
     );
+    const candidates = rows.filter(row => !options.attemptedIds?.has(row.id));
 
     if (candidates.length === 0) {
       return {
@@ -625,6 +642,7 @@ export async function runRollingArticleCache(
       };
     }
 
+    if (!inFlightRollingSync) deps.onRollingSyncStateChange?.(true);
     let attempted = 0;
     let cached = 0;
     let failed = 0;
@@ -665,14 +683,12 @@ export async function runRollingArticleCache(
           return;
         }
 
+        if (controller.signal.aborted) return;
         attempted++;
+        options.attemptedIds?.add(candidate.id);
+        downloadingArticles.add(candidate.id);
         deps.onStoryProgress?.(candidate.id, 0.5);
         const timeoutMs = (currentSettings.requestTimeoutSec ?? 12) * 1000;
-        const itemController = new AbortController();
-        const onParentAbort = () => itemController.abort();
-        controller.signal.addEventListener('abort', onParentAbort, { once: true });
-        const deadline = setTimeout(() => itemController.abort(), timeoutMs + 5_000);
-
         try {
           const result = await extractAndStoreArticle(
             candidate.id,
@@ -685,7 +701,7 @@ export async function runRollingArticleCache(
               onProgress: (p) => deps.onStoryProgress?.(candidate.id, 0.5 + p * 0.48),
             },
             deps.fileStorage,
-            itemController.signal,
+            controller.signal,
             db
           );
           if (result.status === 'cached') {
@@ -698,8 +714,7 @@ export async function runRollingArticleCache(
           failed++;
         } finally {
           deps.onStoryProgress?.(candidate.id, null);
-          clearTimeout(deadline);
-          controller.signal.removeEventListener('abort', onParentAbort);
+          downloadingArticles.delete(candidate.id);
           if (!controller.signal.aborted && !options.isBackground && candidates.length > 1) {
             await yieldToEventLoop(ARTICLE_YIELD_MS);
           }
@@ -707,9 +722,8 @@ export async function runRollingArticleCache(
       },
       {
         concurrency: ROLLING_ARTICLE_CONCURRENCY,
-        signal: controller.signal,
       }
-    ).catch(() => {});
+    );
 
     return {
       skipped: false,
@@ -728,6 +742,7 @@ export async function runRollingArticleCache(
     }
     if (inFlightArticleCache?.controller === controller) {
       inFlightArticleCache = null;
+      if (!inFlightRollingSync) deps.onRollingSyncStateChange?.(false);
     }
   });
 
@@ -737,21 +752,26 @@ export async function runRollingArticleCache(
 
 export async function runRollingSync(
   deps: SyncRuntimeDeps,
-  options?: RollingSyncOptions
+  options: RollingSyncOptions = {},
+  onFeedReady?: () => void
 ): Promise<RollingSyncResult> {
-  if (inFlightRollingSync) {
-    return await inFlightRollingSync;
+  const feeds = rollingFeeds(deps, options);
+  const limit = options.limit ?? deps.getSettings().rollingDepth;
+  const key = JSON.stringify([feeds, limit, !!options.force, !!options.isBackground]);
+  while (inFlightRollingSync) {
+    if (inFlightRollingSync.key === key) return inFlightRollingSync.promise;
+    await inFlightRollingSync.promise.catch(() => {});
   }
 
   deps.onRollingSyncStateChange?.(true);
-  inFlightRollingSync = executeRollingSync(deps, options).finally(() => {
+  const promise = executeRollingSync(deps, { ...options, feeds, limit }, onFeedReady).finally(() => {
     inFlightRollingSync = null;
-    deps.onRollingSyncStateChange?.(false);
+    if (!inFlightArticleCache) deps.onRollingSyncStateChange?.(false);
   });
-
-  return await inFlightRollingSync;
+  inFlightRollingSync = { key, promise };
+  return promise;
 }
 
 export function isRollingSyncRunning(): boolean {
-  return inFlightRollingSync !== null;
+  return inFlightRollingSync !== null || inFlightArticleCache !== null;
 }

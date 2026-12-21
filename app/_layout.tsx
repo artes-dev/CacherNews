@@ -17,14 +17,10 @@ import { useNavigationStore } from '@/store/navigationStore';
 import { useSessionStore } from '@/store/sessionStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, useSyncStore } from '@/store/syncStore';
-import { registerBackgroundSyncTask, runIfRollingSyncDue } from '@/sync/backgroundTask';
+import { registerBackgroundSyncTask, runBackgroundSyncCycle, runIfRollingSyncDue } from '@/sync/backgroundTask';
 import { isFlightSyncRunning, resumeFlightSync } from '@/sync/flightSync';
 import { flushOutbox } from '@/sync/outboxFlusher';
-import {
-  LAST_ROLLING_SYNC_META_KEY,
-  runRollingArticleCache,
-  runRollingSync,
-} from '@/sync/rollingSync';
+import { LAST_ROLLING_SYNC_META_KEY } from '@/sync/rollingSync';
 import { isEffectivelyOnline } from '@/sync/types';
 
 const FOREGROUND_SYNC_CHECK_INTERVAL_MS = 60_000;
@@ -34,6 +30,9 @@ export default function RootLayout() {
   const theme = useTheme();
   const bgRefreshInterval = useSettingsStore((s) => s.settings.bgRefreshInterval);
 
+  const rollingDepth = useSettingsStore((s) => s.settings.rollingDepth);
+  const autoFeeds = useSettingsStore((s) => s.settings.autoIncludeFeeds.join(','));
+  const manualOffline = useSettingsStore((s) => s.settings.manualOfflineMode);
   const hydrateSettings = useSettingsStore((s) => s.hydrateSettings);
   const hydrateSession = useSessionStore((s) => s.hydrateSession);
   const hydrateNavigation = useNavigationStore((s) => s.hydrateNavigation);
@@ -97,13 +96,7 @@ export default function RootLayout() {
         if (activeJob && activeJob.status === 'running' && !isFlightSyncRunning()) {
           void resumeFlightSync(deps, activeJob.id).catch(() => {});
         } else {
-          void runRollingSync(deps)
-            .then((res) => {
-              if (!res.skipped) {
-                void runRollingArticleCache(deps).catch(() => {});
-              }
-            })
-            .catch(() => {});
+          void runBackgroundSyncCycle(deps, { isBackground: false }).catch(() => {});
         }
       }
     };
@@ -143,14 +136,8 @@ export default function RootLayout() {
       if (becameOnline || switchedToWifi) {
         const deps = buildSyncRuntimeDeps();
         void flushOutbox(deps).catch(() => {});
-        if (becameOnline) {
-          void runIfRollingSyncDue(deps)
-            .then((cycle) => {
-              if (!cycle) {
-                void runRollingArticleCache(deps).catch(() => {});
-              }
-            })
-            .catch(() => {});
+        if (becameOnline && prevOnline !== null) {
+          void runIfRollingSyncDue(deps).catch(() => {});
         }
       }
     };
@@ -181,7 +168,7 @@ export default function RootLayout() {
       netUnsub();
       appStateSub.remove();
     };
-  }, [isAppReady, bootError]);
+  }, [isAppReady, bootError, manualOffline, rollingDepth, autoFeeds]);
 
   // Register / update OS background task and foreground periodic check whenever schedule changes
   useEffect(() => {

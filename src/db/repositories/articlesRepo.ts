@@ -9,14 +9,16 @@ export const articlesRepo = {
     const plainText = article.plain_text ?? '';
 
     await db.withTransactionAsync(async (tx) => {
-      await tx.runAsync(
+      // A rolling refresh can prune the parent while its download is in flight.
+      const result = await tx.runAsync(
         `INSERT INTO articles (
            story_id, url, final_url, status, content_type, title, byline, excerpt,
            hero_image_path, extracted_html_path, raw_html_path, plain_text,
            word_count, read_time_minutes, bytes_size, image_bytes_size,
            error_message, http_status, fetched_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM stories WHERE id = ?)
          ON CONFLICT(story_id) DO UPDATE SET
            url = excluded.url,
            final_url = excluded.final_url,
@@ -56,8 +58,10 @@ export const articlesRepo = {
           article.error_message ?? null,
           article.http_status ?? null,
           fetchedAt,
+          article.story_id,
         ]
       );
+      if (!result.changes) throw new Error('Story removed during article download');
 
       await tx.runAsync(`DELETE FROM fts_articles WHERE rowid = ?`, [article.story_id]);
       if (article.status === 'cached' && plainText.trim().length > 0) {

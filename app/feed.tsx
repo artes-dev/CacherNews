@@ -33,7 +33,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { buildSyncRuntimeDeps, getSharedFileStorage, useSyncStore } from '@/store/syncStore';
 import { extractAndStoreArticle } from '@/sync/articleExtractor';
 import { queueVote } from '@/sync/outboxFlusher';
-import { runRollingArticleCache, runRollingSync } from '@/sync/rollingSync';
+import { runBackgroundSyncCycle } from '@/sync/backgroundTask';
 import { StoryDetailPane } from './item/[id]';
 
 const FEED_TABS: ReadonlyArray<{ id: NavigationFeed; label: string }> = [
@@ -260,26 +260,16 @@ export default function FeedScreen() {
     }, [loadOutboxCounts])
   );
 
-  // If user switches to a standard HN feed that hasn't been synced yet while online, populate it
+  // Startup and reconnect cover the configured feeds. A tab outside that set
+  // also needs a refresh when revisited, even if some old headers exist.
+  const autoIncluded = isStandardFeed(activeFeed) && settings.autoIncludeFeeds.includes(activeFeed);
   useEffect(() => {
-    if (!isEffectivelyOnline || !isStandardFeed(activeFeed)) return;
-    let cancelled = false;
-    void storiesRepo.getFeedStories(activeFeed, { limit: 1 }).then((rows) => {
-      if (!cancelled && rows.length === 0) {
-        const deps = buildSyncRuntimeDeps();
-        void runRollingSync(deps, { feeds: [activeFeed] })
-          .then((res) => {
-            if (!res.skipped) {
-              void runRollingArticleCache(deps, { feeds: [activeFeed] }).catch(() => {});
-            }
-          })
-          .catch(() => {});
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeFeed, isEffectivelyOnline]);
+    if (!isEffectivelyOnline || !isStandardFeed(activeFeed) || autoIncluded) return;
+    void runBackgroundSyncCycle(buildSyncRuntimeDeps(), {
+      feeds: [activeFeed],
+      isBackground: false,
+    }).catch(() => {});
+  }, [activeFeed, autoIncluded, isEffectivelyOnline, settings.rollingDepth]);
 
   const handleRefresh = useCallback(async () => {
     if (!isEffectivelyOnline) {
@@ -292,14 +282,15 @@ export default function FeedScreen() {
     try {
       const feedsToSync = isStandardFeed(activeFeed) ? [activeFeed] : undefined;
       const deps = buildSyncRuntimeDeps();
-      const res = await runRollingSync(deps, { feeds: feedsToSync, force: true });
-      if (!res.skipped) {
-        void runRollingArticleCache(deps, { feeds: feedsToSync }).catch(() => {});
-      }
+      await runBackgroundSyncCycle(deps, {
+        feeds: feedsToSync,
+        isBackground: false,
+        force: true,
+        onThreadsReady: () => setRefreshing(false),
+      });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Refresh failed');
-    } finally {
       setRefreshing(false);
+      showToast(err instanceof Error ? err.message : 'Refresh failed');
     }
   }, [isEffectivelyOnline, manualOfflineMode, activeFeed, showToast]);
 

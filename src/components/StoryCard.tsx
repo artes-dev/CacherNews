@@ -69,6 +69,7 @@ export const StoryCard = React.memo(function StoryCard({
   const isBookmarked = story.is_bookmarked === 1;
   const displayRank = rank ?? story.rank;
   const isSelfPost = !story.url;
+  const fullyCached = story.comments_cached === 1 && (isSelfPost || story.article_status === 'cached');
 
   const canSwipeRead = Boolean(onToggleRead);
   const canSwipeCache = Boolean(
@@ -168,13 +169,18 @@ export const StoryCard = React.memo(function StoryCard({
       return;
     }
 
-    if (story.article_status === 'cached' || (isSelfPost && story.comments_cached === 1)) {
+    if (fullyCached) {
       Alert.alert(
         'Cached Offline',
         isSelfPost
           ? 'This discussion and its comments are cached for offline reading.'
           : 'This article and its comments are cached for offline reading.'
       );
+      return;
+    }
+
+    if (story.article_status === 'cached') {
+      Alert.alert('Article Cached Only', 'The article is saved offline. Comments are not cached yet.');
       return;
     }
 
@@ -217,11 +223,14 @@ export const StoryCard = React.memo(function StoryCard({
     let dotColor = `${theme.textMuted}66`;
     let label = 'Not cached offline yet';
 
-    if (story.article_status === 'cached' || (isSelfPost && story.comments_cached === 1)) {
+    if (fullyCached) {
       dotColor = theme.statusOnline;
       label = isSelfPost
         ? 'Discussion cached offline'
         : 'Comments and article cached offline';
+    } else if (story.article_status === 'cached') {
+      dotColor = theme.statusWarning;
+      label = 'Article cached offline, comments not yet cached';
     } else if (story.article_status === 'failed') {
       dotColor = theme.danger;
       label = 'Article download failed';

@@ -40,19 +40,19 @@ describe('SQLite Schema, Crash Recovery & Repositories', () => {
   });
 
   describe('Migrations, PRAGMAs, Transactions & Crash Recovery', () => {
-    it('enforces startup PRAGMAs (foreign_keys=ON) and keeps v1 migrations idempotent', async () => {
+    it('enforces startup PRAGMAs (foreign_keys=ON) and keeps migrations idempotent', async () => {
       const fkRow = await db.getFirstAsync<{ foreign_keys: number }>('PRAGMA foreign_keys');
       expect(fkRow?.foreign_keys).toBe(1);
 
       const versionBefore = await metaRepo.get('schema_version', db);
-      expect(versionBefore).toBe('1');
+      expect(versionBefore).toBe('2');
 
       // Re-running migrations should be completely idempotent
       await runMigrations(db);
       await runMigrations(db);
 
       const versionAfter = await metaRepo.get('schema_version', db);
-      expect(versionAfter).toBe('1');
+      expect(versionAfter).toBe('2');
 
       // FK violation check: inserting feed_items without parent story must reject
       await expect(
@@ -61,6 +61,36 @@ describe('SQLite Schema, Crash Recovery & Repositories', () => {
           [Date.now()]
         )
       ).rejects.toThrow();
+    });
+
+    it('reclaims orphaned cache bytes on upgrade and prunes without connection-local cascades', async () => {
+      await db.execAsync('PRAGMA foreign_keys = OFF');
+      await metaRepo.set('schema_version', '1', db);
+      for (const id of [10, 11]) {
+        await storiesRepo.upsertStories([{ id, title: 'Cached', author: 'a', time: 1 }], db);
+        await articlesRepo.upsertArticle({
+          story_id: id, url: 'https://example.com', status: 'cached', bytes_size: 500 * 1024 * 1024,
+        }, db);
+        await commentsRepo.replaceStoryComments(id, [{
+          id: id * 10, story_id: id, parent_id: id, author: 'a', text: 'cached',
+          time: 1, depth: 0, position: 0,
+        }], db);
+      }
+      await storiesRepo.replaceFeedItems('top', [10, 11], Date.now(), db);
+      await db.runAsync('DELETE FROM stories WHERE id = 10');
+      await runMigrations(db);
+      expect(await articlesRepo.getStorageStats(db)).toMatchObject({
+        totalBytes: 500 * 1024 * 1024, commentCount: 1, cachedArticleCount: 1,
+      });
+      expect(await db.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
+      await storiesRepo.pruneUnbookmarked(new Set(), fileStorage, db);
+      expect(await articlesRepo.getStorageStats(db)).toMatchObject({ totalBytes: 0, commentCount: 0 });
+      expect(await db.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
+      expect(await db.getAllAsync('SELECT rowid FROM fts_comments')).toEqual([]);
+      await expect(articlesRepo.upsertArticle({
+        story_id: 11, url: 'https://example.com', status: 'cached', bytes_size: 100,
+      }, db)).rejects.toThrow('Story removed');
+      expect((await articlesRepo.getStorageStats(db)).totalBytes).toBe(0);
     });
 
     it('recovers wedged running sync_jobs -> paused and processing outbox_queue -> pending on init/recovery', async () => {
