@@ -168,6 +168,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
 
+      - name: Verify WorkManager startup constructor in the minified APK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code \
+            --class androidx.work.impl.WorkDatabase_Impl --method '<init>()V' \
+            android/app/build/outputs/apk/release/app-release.apk
+
       - name: Package release artifacts and checksums
         id: package
         env:
